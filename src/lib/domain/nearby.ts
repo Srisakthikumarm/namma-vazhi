@@ -10,7 +10,7 @@ import type {
 import { calculateEstimatedProgress } from "./estimation";
 import { assessSourceReliability } from "./reliability";
 import { validateTripSchedule } from "./schedule";
-import { doesCalendarOperateOnDate, toLocalDateTime } from "./time";
+import { doesCalendarOperateOnDate, formatLocalTimeStr, toLocalDateTime } from "./time";
 
 export function haversineDistanceKm(
   lat1: number,
@@ -155,7 +155,9 @@ export function discoverNearbyBuses(
     nearbyBuses = [];
 
     if (targetTopStops.length > 0) {
-      const nowMins = referenceNow.getHours() * 60 + referenceNow.getMinutes();
+      const istTime = formatLocalTimeStr(referenceNow);
+      const [istH, istM] = istTime.split(":").map(Number);
+      const nowMins = istH * 60 + istM;
       const minTime = fullDay ? "00:00" : minutesToHHmm(nowMins - 5);
       const maxTime = fullDay ? "23:59" : minutesToHHmm(nowMins + 180);
       const wrapsMidnight = !fullDay && minTime > maxTime;

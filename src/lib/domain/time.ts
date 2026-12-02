@@ -2,12 +2,17 @@ import type { ServiceCalendar } from "../types";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const IST_OFFSET_MS = 330 * 60 * 1000; // Asia/Kolkata UTC+05:30
 
 export function isValidDateStr(dateStr: string): boolean {
   if (!DATE_RE.test(dateStr)) return false;
   const [y, m, d] = dateStr.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
-  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
 }
 
 export function isValidTimeStr(timeStr: string): boolean {
@@ -24,11 +29,10 @@ export function parseTimeMinutes(timeStr: string): number {
 
 export function addDays(dateStr: string, days: number): string {
   const [y, m, d] = dateStr.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
-  dt.setDate(dt.getDate() + days);
-  const yy = dt.getFullYear();
-  const mm = String(dt.getMonth() + 1).padStart(2, "0");
-  const dd = String(dt.getDate()).padStart(2, "0");
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
   return `${yy}-${mm}-${dd}`;
 }
 
@@ -38,21 +42,22 @@ export function toLocalDateTime(
   dayOffset = 0
 ): Date {
   const targetDate = dayOffset === 0 ? serviceDate : addDays(serviceDate, dayOffset);
-  const [y, m, d] = targetDate.split("-").map(Number);
-  const [hh, mm] = timeStr.split(":").map(Number);
-  return new Date(y, m - 1, d, hh, mm, 0, 0);
+  const [hh, mm] = timeStr.split(":").map((n) => n.padStart(2, "0"));
+  return new Date(`${targetDate}T${hh}:${mm}:00+05:30`);
 }
 
 export function formatLocalDateStr(date: Date): string {
-  const yy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
+  const ist = new Date(date.getTime() + IST_OFFSET_MS);
+  const yy = ist.getUTCFullYear();
+  const mm = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(ist.getUTCDate()).padStart(2, "0");
   return `${yy}-${mm}-${dd}`;
 }
 
 export function formatLocalTimeStr(date: Date): string {
-  const hh = String(date.getHours()).padStart(2, "0");
-  const mm = String(date.getMinutes()).padStart(2, "0");
+  const ist = new Date(date.getTime() + IST_OFFSET_MS);
+  const hh = String(ist.getUTCHours()).padStart(2, "0");
+  const mm = String(ist.getUTCMinutes()).padStart(2, "0");
   return `${hh}:${mm}`;
 }
 
@@ -65,6 +70,6 @@ export function doesCalendarOperateOnDate(
   if (calendar.addedDates.includes(dateStr)) return true;
   if (dateStr < calendar.startDate || dateStr > calendar.endDate) return false;
   const [y, m, d] = dateStr.split("-").map(Number);
-  const dow = new Date(y, m - 1, d).getDay();
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return calendar.daysOfWeek.includes(dow);
 }

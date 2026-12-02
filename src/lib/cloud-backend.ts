@@ -7,6 +7,7 @@ import {
 import { buildCommuterInstructions, haversineDistanceKm } from "./domain/nearby";
 import {
   doesCalendarOperateOnDate,
+  formatLocalTimeStr,
   toLocalDateTime,
 } from "./domain/time";
 import { extractQuickBusStopNames } from "./domain/quick-bus";
@@ -273,7 +274,16 @@ export async function cloudFindStopsInBounds(
   return data.map((r) => mapStop(r as Record<string, unknown>));
 }
 
+let cachedMeta: {
+  expiresAt: number;
+  sources: Map<string, SourceRecord>;
+  calendars: Map<string, ServiceCalendar>;
+} | null = null;
+
 async function getAllSourcesAndCalendars() {
+  if (cachedMeta && Date.now() < cachedMeta.expiresAt) {
+    return { sources: cachedMeta.sources, calendars: cachedMeta.calendars };
+  }
   const sb = getClient();
   const [srcRes, calRes] = await Promise.all([
     sb.from("sources").select("*"),
@@ -291,6 +301,11 @@ async function getAllSourcesAndCalendars() {
       return [c.calendarId, c];
     })
   );
+  cachedMeta = {
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    sources,
+    calendars,
+  };
   return { sources, calendars };
 }
 
@@ -1040,25 +1055,56 @@ export async function cloudDiscoverNearbyBuses(params: {
   }
 
   const stopIds = scopedStops.map((x) => x.stop.stopId);
-  const { data: passingRows } = await sb.rpc("find_routes_passing_stops", {
-    stop_ids: stopIds,
-    max_rows: 100,
-  });
+  const [{ data: passingRows }, { sources, calendars }] = await Promise.all([
+    sb.rpc("find_routes_passing_stops", {
+      stop_ids: stopIds,
+      max_rows: 100,
+    }),
+    getAllSourcesAndCalendars(),
+  ]);
 
   const routeIds = Array.from(
     new Set((passingRows ?? []).map((p: Record<string, unknown>) => String(p.route_id)))
   );
+  const sampleTripIds = Array.from(
+    new Set((passingRows ?? []).map((p: Record<string, unknown>) => String(p.sample_trip_id)))
+  );
 
-  const { sources, calendars } = await getAllSourcesAndCalendars();
-  const [routesRes, tripsRes] = await Promise.all([
+  // Filter trip departure window around current IST clock (e.g. -2h..+4h) when not fullDay
+  const istNowStr = formatLocalTimeStr(referenceNow);
+  const istNowMins = parseHhMmToMins(istNowStr) ?? 0;
+  const minDepMins = Math.max(0, istNowMins - 150);
+  const maxDepMins = Math.min(1439, istNowMins + 210);
+  const minDepStr = `${String(Math.floor(minDepMins / 60)).padStart(2, "0")}:${String(minDepMins % 60).padStart(2, "0")}`;
+  const maxDepStr = `${String(Math.floor(maxDepMins / 60)).padStart(2, "0")}:${String(maxDepMins % 60).padStart(2, "0")}`;
+
+  let tripsQuery = sb
+    .from("trips")
+    .select("*")
+    .in("route_id", routeIds)
+    .eq("is_active", true)
+    .order("departure_time", { ascending: true })
+    .limit(250);
+
+  if (!fullDay) {
+    if (istNowMins + 210 < 1440) {
+      tripsQuery = tripsQuery
+        .gte("departure_time", minDepStr)
+        .lte("departure_time", maxDepStr);
+    } else {
+      const wrapMins = (istNowMins + 210) % 1440;
+      const wrapEndStr = `${String(Math.floor(wrapMins / 60)).padStart(2, "0")}:${String(wrapMins % 60).padStart(2, "0")}`;
+      tripsQuery = tripsQuery.or(
+        `departure_time.gte.${minDepStr},departure_time.lte.${wrapEndStr}`
+      );
+    }
+  }
+
+  const [routesRes, tripsRes, sampleTripsRes] = await Promise.all([
     routeIds.length > 0 ? sb.from("routes").select("*").in("route_id", routeIds) : Promise.resolve({ data: [] }),
-    routeIds.length > 0
-      ? sb
-          .from("trips")
-          .select("*")
-          .in("route_id", routeIds)
-          .eq("is_active", true)
-          .limit(200)
+    routeIds.length > 0 ? tripsQuery : Promise.resolve({ data: [] }),
+    sampleTripIds.length > 0
+      ? sb.from("trips").select("trip_id, departure_time").in("trip_id", sampleTripIds)
       : Promise.resolve({ data: [] }),
   ]);
 
@@ -1070,6 +1116,9 @@ export async function cloudDiscoverNearbyBuses(params: {
   );
   const stopInfoMap = new Map(scopedStops.map((x) => [x.stop.stopId, x]));
   const sampleDepMap = new Map<string, string>();
+  for (const rt of sampleTripsRes.data ?? []) {
+    sampleDepMap.set(String(rt.trip_id), String(rt.departure_time));
+  }
   for (const rt of tripsRes.data ?? []) {
     sampleDepMap.set(String(rt.trip_id), String(rt.departure_time));
   }
@@ -1098,8 +1147,8 @@ export async function cloudDiscoverNearbyBuses(params: {
     };
   });
 
-  const nearbyBuses: NearbyBusItem[] = [];
-  const seen = new Set<string>();
+  const candidates: NearbyBusItem[] = [];
+  const seenTrip = new Set<string>();
   const refMs = referenceNow.getTime();
 
   for (const rt of tripsRes.data ?? []) {
@@ -1113,7 +1162,7 @@ export async function cloudDiscoverNearbyBuses(params: {
     for (const sEntry of scopedStops) {
       const pat = patByRouteStop.get(`${trip.routeId}|${sEntry.stop.stopId}`);
       if (!pat) continue;
-      if (seen.has(trip.tripId)) break;
+      if (seenTrip.has(trip.tripId)) break;
 
       const sampleDep = sampleDepMap.get(String(pat.sample_trip_id));
       const delta =
@@ -1130,13 +1179,13 @@ export async function cloudDiscoverNearbyBuses(params: {
         Number(pat.day_offset ?? 0) + shifted.dayOffset
       ).getTime();
       const minsUntil = Math.round((schedMs - refMs) / 60000);
-      if (!fullDay && (minsUntil < -15 || minsUntil > 240)) continue;
+      if (!fullDay && (minsUntil < -2 || minsUntil > 180)) continue;
 
-      seen.add(trip.tripId);
+      seenTrip.add(trip.tripId);
       const stopMeters = Math.round(sEntry.distKm * 1000);
       const rel = assessSourceReliability(src, trip.updatedAt, referenceNow, trip.conflictingSourceNote);
 
-      nearbyBuses.push({
+      candidates.push({
         tripId: trip.tripId,
         routeId: route.routeId,
         routeCode: route.routeCode,
@@ -1164,7 +1213,29 @@ export async function cloudDiscoverNearbyBuses(params: {
     }
   }
 
-  nearbyBuses.sort((a, b) => a.minutesUntilArrival - b.minutesUntilArrival);
+  // Rank walkable + soonest buses first and deduplicate by routeCode::headsign (like local SQLite)
+  candidates.sort((a, b) => {
+    if (fullDay) return a.minutesUntilArrival - b.minutesUntilArrival;
+    const aWalk = a.walkMinutes <= 15 ? 0 : 1000;
+    const bWalk = b.walkMinutes <= 15 ? 0 : 1000;
+    const aCatch = a.minutesUntilArrival >= a.walkMinutes ? 0 : 400;
+    const bCatch = b.minutesUntilArrival >= b.walkMinutes ? 0 : 400;
+    return (aWalk + aCatch + a.minutesUntilArrival) - (bWalk + bCatch + b.minutesUntilArrival);
+  });
+
+  const nearbyBuses: NearbyBusItem[] = [];
+  const seenDir = new Set<string>();
+  const maxOut = fullDay ? 100 : 35;
+  for (const item of candidates) {
+    const dirKey = fullDay
+      ? `${item.routeCode}::${item.headsign}::${item.scheduledTimeAtStop}`
+      : `${item.routeCode}::${item.headsign}`;
+    if (seenDir.has(dirKey)) continue;
+    seenDir.add(dirKey);
+    nearbyBuses.push(item);
+    if (nearbyBuses.length >= maxOut) break;
+  }
+
   return {
     centerLat: lat,
     centerLng: lng,
@@ -1172,7 +1243,7 @@ export async function cloudDiscoverNearbyBuses(params: {
     referenceTime: referenceNow.toISOString(),
     serviceDate,
     nearbyStops,
-    nearbyBuses: nearbyBuses.slice(0, 35),
+    nearbyBuses,
   };
 }
 

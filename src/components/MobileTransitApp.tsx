@@ -109,10 +109,13 @@ function formatStopWithDistrict(stop: StopLocation): string {
   return `${stop.name} · ${stop.district}`;
 }
 
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
 function toLocalYmd(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
+  const ist = new Date(date.getTime() + IST_OFFSET_MS);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(ist.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 
@@ -122,7 +125,7 @@ function parseServiceTimeMs(
   dayOffset = 0
 ): number | null {
   if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
-  const dt = new Date(`${serviceDate}T${hhmm}:00`);
+  const dt = new Date(`${serviceDate}T${hhmm}:00+05:30`);
   if (Number.isNaN(dt.getTime())) return null;
   return dt.getTime() + dayOffset * 86_400_000;
 }
@@ -283,10 +286,10 @@ export function MobileTransitApp({
     const todayStr = toLocalYmd(now);
     if (!useCustomTime) {
       if (travelDate === todayStr) return now.toISOString();
-      const dt = new Date(`${travelDate}T00:00:00`);
+      const dt = new Date(`${travelDate}T00:00:00+05:30`);
       return Number.isNaN(dt.getTime()) ? now.toISOString() : dt.toISOString();
     }
-    const chosen = new Date(`${travelDate}T${customTime}:00`);
+    const chosen = new Date(`${travelDate}T${customTime}:00+05:30`);
     return Number.isNaN(chosen.getTime()) ? null : chosen.toISOString();
   }, [travelDate, useCustomTime, customTime]);
 
