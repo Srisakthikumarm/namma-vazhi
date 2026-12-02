@@ -1,0 +1,135 @@
+"use client";
+
+import React, { useRef } from "react";
+import { useRouter } from "next/navigation";
+
+interface LogoProps {
+  className?: string;
+}
+
+/**
+ * Custom SVG brand emblem for the Passenger App ("Namma Vazhi")
+ */
+export function NammaVazhiLogo({ className = "h-10 w-10" }: LogoProps) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-label="Namma Vazhi Logo"
+    >
+      <defs>
+        <linearGradient id="nvGrad" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0F4C81" />
+          <stop offset="55%" stopColor="#1D4ED8" />
+          <stop offset="100%" stopColor="#0D9488" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#nvGrad)" />
+      {/* Route ribbon arc */}
+      <path
+        d="M11 35C14 31 20 31 24 34C28 37 34 36 37 32"
+        stroke="#5EEAD4"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      {/* Stylized Bus Silhouette */}
+      <rect x="14" y="10" width="20" height="19" rx="5" fill="#FFFFFF" />
+      <rect x="17" y="13" width="14" height="7.5" rx="2" fill="#0F4C81" />
+      {/* Roof Destination Pill */}
+      <rect x="19" y="8" width="10" height="2.8" rx="1.4" fill="#FDE047" />
+      {/* Headlights */}
+      <circle cx="18.2" cy="24.5" r="1.8" fill="#F59E0B" />
+      <circle cx="29.8" cy="24.5" r="1.8" fill="#F59E0B" />
+      {/* Live Location Beacon */}
+      <circle cx="37" cy="11" r="4" fill="#10B981" stroke="#FFFFFF" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+/**
+ * Custom SVG brand emblem for the Separated Admin Control Center ("Namma Vazhi Ops")
+ */
+export function NammaVazhiAdminLogo({ className = "h-10 w-10" }: LogoProps) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-label="Namma Vazhi Ops Admin Logo"
+    >
+      <defs>
+        <linearGradient id="nvAdminGrad" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0F172A" />
+          <stop offset="60%" stopColor="#1E293B" />
+          <stop offset="100%" stopColor="#B45309" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#nvAdminGrad)" />
+      {/* Control Shield */}
+      <path
+        d="M24 8L36 13V23C36 30.8 30.8 37.3 24 40C17.2 37.3 12 30.8 12 23V13L24 8Z"
+        fill="#FFFFFF"
+        fillOpacity="0.12"
+        stroke="#FBBF24"
+        strokeWidth="2"
+      />
+      {/* Bus Glyph Inside Shield */}
+      <rect x="17.5" y="15.5" width="13" height="12.5" rx="3" fill="#FFFFFF" />
+      <rect x="19.5" y="17.5" width="9" height="4.5" rx="1.2" fill="#0F172A" />
+      <circle cx="20.5" cy="25" r="1.2" fill="#D97706" />
+      <circle cx="27.5" cy="25" r="1.2" fill="#D97706" />
+      {/* Verified Check */}
+      <path
+        d="M20 33L22.8 35.8L28.5 30"
+        stroke="#34D399"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Passenger Header Brand Link with hidden 5-tap access to /admin-portal.
+ */
+export function HeaderBrandLink() {
+  const router = useRouter();
+  const tapCountRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function handleClick(e: React.MouseEvent) {
+    tapCountRef.current += 1;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (tapCountRef.current >= 5) {
+      e.preventDefault();
+      tapCountRef.current = 0;
+      router.push("/admin-portal");
+      return;
+    }
+    timerRef.current = setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 2200);
+  }
+
+  return (
+    <a
+      href="/"
+      onClick={handleClick}
+      className="flex items-center gap-2.5 group select-none"
+    >
+      <NammaVazhiLogo className="h-9 w-9 shrink-0 shadow-xs transition-transform group-hover:scale-105" />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2">
+        <span className="text-base font-extrabold tracking-tight text-slate-900">
+          Namma Vazhi
+        </span>
+        <span className="hidden sm:inline-flex rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+          38 Districts · Town, Rural &amp; Interstate
+        </span>
+      </div>
+    </a>
+  );
+}
