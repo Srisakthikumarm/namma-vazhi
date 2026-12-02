@@ -14,7 +14,7 @@ OUT_PATH = os.path.join("data", "gtfs", "ttgl-tn-posts.json")
 # 14914: SETC Bus Timings (~142)
 # 71091: Madurai City Bus Timings (~22)
 # 22252: PRTC Puducherry Bus Timings (~9)
-TN_CATEGORY_IDS = [26, 66495, 66494, 68337, 14, 14914, 71091, 22252]
+TN_CATEGORY_IDS = [26, 66495, 66494, 68337, 14, 14914, 71091, 22252, 28750, 19, 75780, 5, 52402]
 
 
 def fetch_json(url: str):

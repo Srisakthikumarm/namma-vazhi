@@ -193,9 +193,11 @@ def extract_times(text: str):
 
 def parse_bus_codes(raw_str: str):
     codes = []
-    for m in re.finditer(r"\bTN[- ]?\d{2}[- ]?[A-Z]{1,2}[- ]?\d{3,4}\b", raw_str, re.I):
+    # Normalize spaced suffixes like "25 A" -> "25A", "10 E" -> "10E" before splitting
+    raw_norm = re.sub(r"\b(\d+)\s+([A-Z]{1,2})\b", r"\1\2", raw_str.upper())
+    for m in re.finditer(r"\bTN[- ]?\d{2}[- ]?[A-Z]{1,2}[- ]?\d{3,4}\b", raw_norm, re.I):
         codes.append(re.sub(r"\s+", "-", m.group(0).upper()))
-    rem = re.sub(r"\bTN[- ]?\d{2}[- ]?[A-Z]{1,2}[- ]?\d{3,4}\b", "", raw_str, flags=re.I)
+    rem = re.sub(r"\bTN[- ]?\d{2}[- ]?[A-Z]{1,2}[- ]?\d{3,4}\b", "", raw_norm, flags=re.I)
     for part in re.split(r"[,/|&;]+", rem):
         tok = part.strip(" .:-–")
         if not tok:
@@ -273,7 +275,7 @@ def parse_section(heading: str, section_html: str, post, post_origin: str, post_
         if re.match(r"^Destination\s*:", ln, re.I):
             explicit_dest = normalize_stop_name(ln.split(":", 1)[1])
             continue
-        if re.match(r"^(?:Town\s+)?Bus\s+(?:Number|No\.?|Route\s*\([^)]*\)\s*Number)\s*:", ln, re.I) or re.match(r"^.*?\bBus\s+Number\s*:", ln, re.I):
+        if re.match(r"^(?:(?:Town|City)\s+)?Bus\s+(?:Route\s*(?:\([^)]*\)\s*)?)?(?:Number|No\.?)\s*:", ln, re.I) or re.match(r"^.*?\b(?:Bus|Route)\s*(?:\([^)]*\)\s*)?(?:Number|No\.?)\s*:", ln, re.I):
             explicit_codes.extend(parse_bus_codes(ln.split(":", 1)[1]))
             continue
         if re.match(r"^(?:Bus\s+Route(?:\s*\([^)]*\))?|Passing\s+via|Via)\s*:", ln, re.I):
@@ -318,7 +320,7 @@ def parse_section(heading: str, section_html: str, post, post_origin: str, post_
                     s_min, e_min = h1 * 60 + m1, h2 * 60 + m2
                     if e_min > s_min:
                         cur = s_min
-                        while cur <= e_min and len(dep_times) < 40:
+                        while cur <= e_min and len(dep_times) < 120:
                             dep_times.append(f"{cur // 60:02d}:{cur % 60:02d}")
                             cur += step
             else:
@@ -334,13 +336,13 @@ def parse_section(heading: str, section_html: str, post, post_origin: str, post_
                     s_min, e_min = h1 * 60 + m1, h2 * 60 + m2
                     if e_min > s_min:
                         cur = s_min
-                        while cur <= e_min and len(dep_times) < 40:
+                        while cur <= e_min and len(dep_times) < 120:
                             dep_times.append(f"{cur // 60:02d}:{cur % 60:02d}")
                             cur += step
 
     origin = explicit_source or sec_origin or post_origin
     dest = explicit_dest or sec_dest
-    dep_times = sorted(set(dep_times))[:40]
+    dep_times = sorted(set(dep_times))[:120]
     codes = list(dict.fromkeys(explicit_codes or heading_codes))
 
     if table_stop_times and len(table_stop_times) >= 2:

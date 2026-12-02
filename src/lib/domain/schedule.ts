@@ -487,8 +487,11 @@ export function searchRoutesAndServices(
     };
   }
 
-  // Sort by origin stop departure/arrival time ascending
+  // Sort chronologically by dayOffset first, then origin stop departure/arrival time ascending
   matches.sort((a, b) => {
+    const aDay = a.originStop.dayOffset ?? 0;
+    const bDay = b.originStop.dayOffset ?? 0;
+    if (aDay !== bDay) return aDay - bDay;
     const aTime =
       a.originStop.scheduledDeparture ?? a.originStop.scheduledArrival ?? "99:99";
     const bTime =

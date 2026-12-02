@@ -413,8 +413,23 @@ async function cloudResolveStopGroup(
     if (data) {
       const stop = mapStop(data as Record<string, unknown>);
       const same = await cloudSearchStops(stop.name, 10, stop.district);
+      const near =
+        stop.lat != null && stop.lng != null
+          ? (
+              await cloudFindStopsInBounds(
+                stop.lat - 0.005,
+                stop.lat + 0.005,
+                stop.lng - 0.005,
+                stop.lng + 0.005
+              )
+            ).filter((s) => haversineDistanceKm(stop.lat!, stop.lng!, s.lat!, s.lng!) <= 0.5)
+          : [];
       const groupIds = Array.from(
-        new Set([stop.stopId, ...same.filter((s) => s.name.toLowerCase() === stop.name.toLowerCase()).map((s) => s.stopId)])
+        new Set([
+          stop.stopId,
+          ...same.filter((s) => s.name.toLowerCase() === stop.name.toLowerCase()).map((s) => s.stopId),
+          ...near.map((s) => s.stopId),
+        ])
       );
       return { resolved: stop, groupIds, candidates: [stop], ambiguous: false };
     }
@@ -427,13 +442,29 @@ async function cloudResolveStopGroup(
 
   const qLower = query.trim().toLowerCase();
   const exact = hits.find((h) => h.name.toLowerCase() === qLower) ?? hits[0];
-  const groupIds = hits
-    .filter(
-      (h) =>
-        h.stopId === exact.stopId ||
-        h.name.toLowerCase() === exact.name.toLowerCase()
-    )
-    .map((h) => h.stopId);
+  const near =
+    exact.lat != null && exact.lng != null
+      ? (
+          await cloudFindStopsInBounds(
+            exact.lat - 0.005,
+            exact.lat + 0.005,
+            exact.lng - 0.005,
+            exact.lng + 0.005
+          )
+        ).filter((s) => haversineDistanceKm(exact.lat!, exact.lng!, s.lat!, s.lng!) <= 0.5)
+      : [];
+  const groupIds = Array.from(
+    new Set([
+      ...hits
+        .filter(
+          (h) =>
+            h.stopId === exact.stopId ||
+            h.name.toLowerCase() === exact.name.toLowerCase()
+        )
+        .map((h) => h.stopId),
+      ...near.map((s) => s.stopId),
+    ])
+  );
 
   return {
     resolved: exact,
@@ -684,11 +715,14 @@ export async function cloudSearchRoutesAndServices(params: {
     }
   }
 
-  directMatches.sort((a, b) =>
-    (a.originStop.scheduledDeparture ?? "99:99").localeCompare(
+  directMatches.sort((a, b) => {
+    const aDay = a.originStop.dayOffset ?? 0;
+    const bDay = b.originStop.dayOffset ?? 0;
+    if (aDay !== bDay) return aDay - bDay;
+    return (a.originStop.scheduledDeparture ?? "99:99").localeCompare(
       b.originStop.scheduledDeparture ?? "99:99"
-    )
-  );
+    );
+  });
 
   // 2-Leg Connecting Bus Transfer Search when direct options < 3
   const transferMatches: TransferJourneyMatch[] = [];

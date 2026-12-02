@@ -566,23 +566,31 @@ export class BusDatabase {
     if (originStopIds.length === 0 || destStopIds.length === 0) return [];
     const origPh = originStopIds.map(() => "?").join(",");
     const destPh = destStopIds.map(() => "?").join(",");
+    // When scanning broad transfer hubs (many stops or small limit), cap candidate rows before sorting
+    // so SQLite never sorts 50k+ rows across busy hubs like Madurai/Chennai.
+    const innerCap = originStopIds.length > 25 ? Math.max(limit * 4, 480) : Math.max(limit * 8, 2500);
     const sql = `
-      SELECT t.trip_id
-      FROM trip_stops a
-      JOIN trip_stops b ON a.trip_id = b.trip_id AND a.stop_sequence < b.stop_sequence
-      JOIN trips t ON t.trip_id = a.trip_id
-      JOIN routes r ON r.route_id = t.route_id
-      WHERE a.stop_id IN (${origPh})
-        AND b.stop_id IN (${destPh})
-        AND t.is_active = 1
-        AND r.is_active = 1
-      GROUP BY t.trip_id
-      ORDER BY COALESCE(a.scheduled_departure, a.scheduled_arrival) ASC
+      WITH cand AS (
+        SELECT t.trip_id, COALESCE(a.scheduled_departure, a.scheduled_arrival) AS sort_t
+        FROM trip_stops a
+        JOIN trip_stops b ON a.trip_id = b.trip_id AND a.stop_sequence < b.stop_sequence
+        JOIN trips t ON t.trip_id = a.trip_id
+        JOIN routes r ON r.route_id = t.route_id
+        WHERE a.stop_id IN (${origPh})
+          AND b.stop_id IN (${destPh})
+          AND t.is_active = 1
+          AND r.is_active = 1
+        LIMIT ?
+      )
+      SELECT trip_id
+      FROM cand
+      GROUP BY trip_id
+      ORDER BY MIN(sort_t) ASC
       LIMIT ?
     `;
     const rows = this.db
       .prepare(sql)
-      .all(...originStopIds, ...destStopIds, limit) as Array<{ trip_id: string }>;
+      .all(...originStopIds, ...destStopIds, innerCap, limit) as Array<{ trip_id: string }>;
     return rows.map((r) => r.trip_id);
   }
 
@@ -592,15 +600,22 @@ export class BusDatabase {
   ): StopLocation[] {
     if (originStopIds.length === 0) return [];
     const ph = originStopIds.map(() => "?").join(",");
+    // Sample 1 representative trip per active route first so multi-trip corridors don't scan 200k+ trip_stops
     const rows = this.db
       .prepare(
-        `SELECT DISTINCT s.*
-         FROM trip_stops a
-         JOIN trips t ON t.trip_id = a.trip_id AND t.is_active = 1
-         JOIN routes r ON r.route_id = t.route_id AND r.is_active = 1
-         JOIN trip_stops m ON m.trip_id = a.trip_id AND m.stop_sequence > a.stop_sequence
+        `WITH sample_trips AS (
+           SELECT MIN(t.trip_id) AS trip_id, MIN(a.stop_sequence) AS min_seq
+           FROM trip_stops a
+           JOIN trips t ON t.trip_id = a.trip_id AND t.is_active = 1
+           JOIN routes r ON r.route_id = t.route_id AND r.is_active = 1
+           WHERE a.stop_id IN (${ph})
+           GROUP BY t.route_id
+           LIMIT 120
+         )
+         SELECT DISTINCT s.*
+         FROM sample_trips st
+         JOIN trip_stops m ON m.trip_id = st.trip_id AND m.stop_sequence > st.min_seq
          JOIN stops s ON s.stop_id = m.stop_id AND s.is_active = 1
-         WHERE a.stop_id IN (${ph})
          ORDER BY
            CASE WHEN s.name LIKE '%Bus Stand%' OR s.name LIKE '%Bus Station%' OR s.name LIKE '%Terminus%' THEN 0 ELSE 1 END,
            m.stop_sequence ASC

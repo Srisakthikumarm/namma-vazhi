@@ -753,7 +753,7 @@ def import_tickettogetlost_routes(conn: sqlite3.Connection, now_iso: str):
         code = rinfo["code"]
         op = rinfo["operator"]
         exact_stop_times = rinfo.get("stopTimes")
-        deps = sorted(rinfo["departures"])[:36]
+        deps = sorted(rinfo["departures"])[:96]
         if not deps:
             continue
 

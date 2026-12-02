@@ -4,6 +4,17 @@ function normalize(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+function loosePhonetic(text: string): string {
+  return normalize(text)
+    .replace(/th/g, "t")
+    .replace(/([a-z])\1+/g, "$1");
+}
+
+function isOutOfState(district: string): boolean {
+  const d = normalize(district);
+  return d === "kerala" || d === "karnataka" || d === "andhra pradesh" || d === "telangana";
+}
+
 /**
  * Resolves a passenger location query against active stops.
  * - Unknown queries never silently match a fallback.
@@ -59,8 +70,10 @@ export function resolveLocationQuery(
     }
   }
 
-  // 2. Exact name match (if multiple agency feeds define the same stop name in the same locality, treat as unified)
-  const exactNameMatches = activeStops.filter((s) => normalize(s.name) === q);
+  // 2. Exact name match (prefer Tamil Nadu stops over out-of-state homonyms; unify same-locality feeds)
+  const rawExactMatches = activeStops.filter((s) => normalize(s.name) === q);
+  const tnExactMatches = rawExactMatches.filter((s) => !isOutOfState(s.district));
+  const exactNameMatches = tnExactMatches.length > 0 ? tnExactMatches : rawExactMatches;
   if (exactNameMatches.length >= 1) {
     const first = exactNameMatches[0];
     const allSamePlace = exactNameMatches.every(
@@ -104,16 +117,20 @@ export function resolveLocationQuery(
     };
   }
 
-  // 4. Partial / town / alias substring matches
+  // 4. Partial / town / alias / phonetic substring matches
+  const qLoose = loosePhonetic(q);
   const scored: Array<{ stop: StopLocation; score: number }> = [];
   for (const stop of activeStops) {
     const nameNorm = normalize(stop.name);
+    const nameLoose = loosePhonetic(stop.name);
     const townNorm = normalize(stop.town);
     const aliasNorms = stop.aliases.map(normalize);
 
     let score = 0;
     if (nameNorm.startsWith(q)) score = Math.max(score, 90);
+    else if (nameLoose === qLoose && qLoose.length >= 5) score = Math.max(score, 88);
     else if (nameNorm.includes(q)) score = Math.max(score, 70);
+    else if (nameLoose.includes(qLoose) && qLoose.length >= 6) score = Math.max(score, 66);
 
     if (aliasNorms.some((a) => a.startsWith(q))) score = Math.max(score, 85);
     else if (aliasNorms.some((a) => a.includes(q))) score = Math.max(score, 65);
@@ -129,13 +146,27 @@ export function resolveLocationQuery(
   scored.sort((a, b) => b.score - a.score || a.stop.name.localeCompare(b.stop.name));
   const matches = scored.map((item) => item.stop);
 
-  if (matches.length === 1) {
-    return {
-      query,
-      matches,
-      ambiguous: false,
-      exactMatch: matches[0],
-    };
+  if (matches.length >= 1) {
+    const first = matches[0];
+    const allSameLocality =
+      matches.length === 1 ||
+      (first.lat != null &&
+        first.lng != null &&
+        matches.every(
+          (s) =>
+            s.lat != null &&
+            s.lng != null &&
+            Math.abs(s.lat - first.lat!) < 0.045 &&
+            Math.abs(s.lng - first.lng!) < 0.045
+        ));
+    if (allSameLocality) {
+      return {
+        query,
+        matches,
+        ambiguous: false,
+        exactMatch: first,
+      };
+    }
   }
 
   return {

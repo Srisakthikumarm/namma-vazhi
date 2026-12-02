@@ -294,6 +294,27 @@ LOCAL_STOPS = [
     ("TN-LOC-VDN-4", "Rajapalayam", "Rajapalayam", "Virudhunagar", 9.4515, 77.5543),
     ("TN-LOC-VDN-5", "Sattur", "Sattur", "Virudhunagar", 9.3547, 77.9163),
     ("TN-LOC-VDN-6", "Aruppukottai", "Aruppukottai", "Virudhunagar", 9.5122, 78.0964),
+
+    # Intermediate Corridor & Town Stops (Western & Central TN)
+    ("TN-LOC-ERD-8", "Kavundapadi", "Kavundapadi", "Erode", 11.4167, 77.5625),
+    ("TN-LOC-ERD-9", "Chithode", "Chithode", "Erode", 11.3955, 77.6581),
+    ("TN-LOC-ERD-10", "Nasiyanur", "Nasiyanur", "Erode", 11.3450, 77.6403),
+    ("TN-LOC-ERD-11", "Thingalur", "Thingalur", "Erode", 11.3188, 77.4889),
+    ("TN-LOC-ERD-12", "Nambiyur", "Nambiyur", "Erode", 11.3563, 77.3194),
+    ("TN-LOC-ERD-13", "Athani", "Athani", "Erode", 11.5235, 77.5124),
+    ("TN-LOC-ERD-14", "Kodiveri", "Kodiveri", "Erode", 11.4606, 77.3074),
+    ("TN-LOC-ERD-15", "Bannari", "Bannari", "Erode", 11.5528, 77.1389),
+    ("TN-LOC-ERD-16", "Anthiyur", "Anthiyur", "Erode", 11.5753, 77.5886),
+    ("TN-LOC-ERD-17", "Vijayamangalam", "Vijayamangalam", "Erode", 11.2424, 77.5031),
+    ("TN-LOC-ERD-18", "Chennimalai", "Chennimalai", "Erode", 11.1643, 77.6032),
+    ("TN-LOC-ERD-19", "Sivagiri (Erode)", "Sivagiri", "Erode", 11.1200, 77.7883),
+    ("TN-LOC-TPR-8", "Perumanallur", "Perumanallur", "Tiruppur", 11.2061, 77.3585),
+    ("TN-LOC-TPR-9", "Kunnathur", "Kunnathur", "Tiruppur", 11.2730, 77.4110),
+    ("TN-LOC-TPR-10", "Chengapalli", "Chengapalli", "Tiruppur", 11.1989, 77.4222),
+    ("TN-LOC-TPR-11", "Uthukuli", "Uthukuli", "Tiruppur", 11.1706, 77.4553),
+    ("TN-LOC-TPR-12", "Vellakovil", "Vellakovil", "Tiruppur", 10.9510, 77.7129),
+    ("TN-LOC-CBE-12", "Karumathampatti", "Karumathampatti", "Coimbatore", 11.1077, 77.1771),
+    ("TN-LOC-CBE-13", "Neelambur", "Neelambur", "Coimbatore", 11.0644, 77.0861),
 ]
 
 # Bidirectional local town, taluk, and rural-to-town bus routes across every district.
@@ -319,9 +340,15 @@ LOCAL_ROUTES = [
     # Dindigul
     ("DGL-21", "21", "Dindigul - Oddanchatram - Palani", "TNSTC Madurai (Dindigul Town)", ["TN-LOC-DGL-1", "TN-LOC-DGL-2", "TN-LOC-DGL-3"], [0, 40, 80]),
     ("DGL-14", "14", "Natham - Dindigul - Batlagundu - Kodaikanal", "TNSTC Madurai (Dindigul Hill)", ["TN-LOC-DGL-6", "TN-LOC-DGL-1", "TN-LOC-DGL-4", "TN-LOC-DGL-5"], [0, 45, 90, 195]),
-    # Erode
-    ("ERD-10", "10", "Perundurai - Erode - Bhavani - Gobichettipalayam - Sathyamangalam", "TNSTC Coimbatore (Erode Town)", ["TN-LOC-ERD-2", "TN-LOC-ERD-1", "TN-LOC-ERD-3", "TN-LOC-ERD-4", "TN-LOC-ERD-5"], [0, 25, 50, 85, 120]),
-    ("ERD-22", "22", "Erode - Modakurichi - Kodumudi", "TNSTC Coimbatore (Erode Rural)", ["TN-LOC-ERD-1", "TN-LOC-ERD-7", "TN-LOC-ERD-6"], [0, 25, 55]),
+    # Erode (Full corridor + intermediate stops + town/mofussil routes)
+    ("ERD-10", "10", "Perundurai - Erode - Bhavani - Gobichettipalayam - Sathyamangalam", "TNSTC Coimbatore (Erode Town)", ["TN-LOC-ERD-2", "TN-LOC-ERD-10", "TN-LOC-ERD-1", "TN-LOC-ERD-3", "TN-LOC-ERD-9", "TN-LOC-ERD-8", "TN-LOC-ERD-4", "TN-LOC-ERD-14", "TN-LOC-ERD-5"], [0, 12, 25, 48, 60, 75, 90, 112, 130]),
+    ("ERD-3B", "3B", "Sathyamangalam - Kodiveri - Gobichettipalayam - Athani", "TNSTC Erode Town Bus 3B", ["TN-LOC-ERD-5", "TN-LOC-ERD-14", "TN-LOC-ERD-4", "TN-LOC-ERD-13"], [0, 20, 38, 65]),
+    ("ERD-3C", "3C", "Sathyamangalam - Gobichettipalayam - Kavundapadi - Chithode - Erode", "TNSTC Erode Town Bus 3C", ["TN-LOC-ERD-5", "TN-LOC-ERD-4", "TN-LOC-ERD-8", "TN-LOC-ERD-9", "TN-LOC-ERD-1"], [0, 35, 52, 68, 85]),
+    ("ERD-14", "14", "Bannari - Sathyamangalam - Kodiveri - Gobichettipalayam", "TNSTC Erode Town Bus 14", ["TN-LOC-ERD-15", "TN-LOC-ERD-5", "TN-LOC-ERD-14", "TN-LOC-ERD-4"], [0, 25, 45, 65]),
+    ("ERD-18", "18", "Perundurai - Thingalur - Nambiyur - Gobichettipalayam - Sathyamangalam", "TNSTC Erode Rural 18", ["TN-LOC-ERD-2", "TN-LOC-ERD-11", "TN-LOC-ERD-12", "TN-LOC-ERD-4", "TN-LOC-ERD-5"], [0, 22, 45, 65, 98]),
+    ("ERD-5A", "5A", "Erode - Bhavani - Anthiyur", "TNSTC Erode Town Bus 5A", ["TN-LOC-ERD-1", "TN-LOC-ERD-3", "TN-LOC-ERD-16"], [0, 24, 52]),
+    ("ERD-7", "7", "Erode - Nasiyanur - Perundurai - Vijayamangalam - Chengapalli - Perumanallur - Avinashi - Karumathampatti - Neelambur - Gandhipuram", "TNSTC Erode-Coimbatore 7", ["TN-LOC-ERD-1", "TN-LOC-ERD-10", "TN-LOC-ERD-2", "TN-LOC-ERD-17", "TN-LOC-TPR-10", "TN-LOC-TPR-8", "TN-LOC-TPR-3", "TN-LOC-CBE-12", "TN-LOC-CBE-13", "TN-LOC-CBE-1"], [0, 14, 28, 42, 54, 66, 78, 92, 108, 130]),
+    ("ERD-22", "22", "Erode - Modakurichi - Sivagiri - Kodumudi", "TNSTC Coimbatore (Erode Rural)", ["TN-LOC-ERD-1", "TN-LOC-ERD-7", "TN-LOC-ERD-19", "TN-LOC-ERD-6"], [0, 22, 42, 60]),
     # Kallakurichi
     ("KLK-5", "5", "Chinnasalem - Kallakurichi - Sankarapuram - Tirukoilur", "TNSTC Villupuram (Kallakurichi Rural)", ["TN-LOC-KLK-2", "TN-LOC-KLK-1", "TN-LOC-KLK-3", "TN-LOC-KLK-4"], [0, 25, 55, 95]),
     ("KLK-18", "18", "Chinnasalem - Kallakurichi - Ulundurpet", "TNSTC Villupuram (Kallakurichi Town)", ["TN-LOC-KLK-2", "TN-LOC-KLK-1", "TN-LOC-KLK-5"], [0, 25, 70]),
@@ -385,9 +412,12 @@ LOCAL_ROUTES = [
     ("TNV-15", "15NV", "Tirunelveli New BS - Nanguneri - Valliyoor", "TNSTC Tirunelveli (Rural)", ["TN-LOC-TNV-1", "TN-LOC-TNV-5", "TN-LOC-TNV-6"], [0, 40, 65]),
     # Tirupattur
     ("TPT-6", "6TP", "Tirupattur - Jolarpet - Natrampalli - Vaniyambadi - Ambur", "TNSTC Vellore (Tirupattur Town)", ["TN-LOC-TPT-1", "TN-LOC-TPT-2", "TN-LOC-TPT-3", "TN-LOC-TPT-4", "TN-LOC-TPT-5"], [0, 15, 30, 55, 80]),
-    # Tiruppur
+    # Tiruppur (Town & Intermediate corridors via Perumanallur, Kunnathur, Chengapalli, Avinashi)
     ("TPR-20", "20", "Tiruppur New BS - Tiruppur Old BS - Palladam", "TNSTC Coimbatore (Tiruppur Town)", ["TN-LOC-TPR-2", "TN-LOC-TPR-1", "TN-LOC-TPR-4"], [0, 15, 50]),
-    ("TPR-24", "24", "Avinashi - Tiruppur Old BS - Kangeyam - Dharapuram - Udumalpet", "TNSTC Coimbatore (Tiruppur Rural)", ["TN-LOC-TPR-3", "TN-LOC-TPR-1", "TN-LOC-TPR-5", "TN-LOC-TPR-6", "TN-LOC-TPR-7"], [0, 25, 65, 105, 150]),
+    ("TPR-10A", "10A", "Tiruppur Old BS - Tiruppur New BS - Perumanallur - Kunnathur - Gobichettipalayam", "TNSTC Tiruppur Town 10A", ["TN-LOC-TPR-1", "TN-LOC-TPR-2", "TN-LOC-TPR-8", "TN-LOC-TPR-9", "TN-LOC-ERD-4"], [0, 14, 34, 52, 85]),
+    ("TPR-33", "33T", "Tiruppur New BS - Perumanallur - Chengapalli - Uthukuli - Perundurai - Erode", "TNSTC Tiruppur-Erode 33T", ["TN-LOC-TPR-2", "TN-LOC-TPR-8", "TN-LOC-TPR-10", "TN-LOC-TPR-11", "TN-LOC-ERD-2", "TN-LOC-ERD-1"], [0, 20, 32, 44, 66, 92]),
+    ("TPR-19C", "19C", "Gandhipuram - Neelambur - Karumathampatti - Avinashi - Perumanallur - Tiruppur Old BS", "TNSTC Tiruppur-CBE 19C", ["TN-LOC-CBE-1", "TN-LOC-CBE-13", "TN-LOC-CBE-12", "TN-LOC-TPR-3", "TN-LOC-TPR-8", "TN-LOC-TPR-1"], [0, 22, 38, 55, 68, 90]),
+    ("TPR-24", "24", "Avinashi - Tiruppur Old BS - Kangeyam - Vellakovil - Dharapuram - Udumalpet", "TNSTC Coimbatore (Tiruppur Rural)", ["TN-LOC-TPR-3", "TN-LOC-TPR-1", "TN-LOC-TPR-5", "TN-LOC-TPR-12", "TN-LOC-TPR-6", "TN-LOC-TPR-7"], [0, 25, 65, 92, 115, 160]),
     # Tiruvallur
     ("TVR-572", "572", "Tiruttani - Tiruvallur - Avadi", "TNSTC Villupuram (Tiruvallur Town)", ["TN-LOC-TVR-3", "TN-LOC-TVR-1", "TN-LOC-TVR-2"], [0, 50, 95]),
     ("TVR-58", "58V", "Tiruvallur - Ponneri - Gummidipoondi", "TNSTC Villupuram (Tiruvallur Rural)", ["TN-LOC-TVR-1", "TN-LOC-TVR-4", "TN-LOC-TVR-5"], [0, 55, 85]),
