@@ -963,18 +963,18 @@ export function MobileTransitApp({
         <div className="order-2 lg:order-1 lg:col-span-5 space-y-3">
           {/* Unified From -> To / Bus No. Search Card */}
           <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-            <div className="mb-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => requestGpsLocation()}
                   disabled={locatingGps}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
                 >
                   {locatingGps ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
                   ) : (
-                    <LocateFixed className="h-3 w-3" />
+                    <LocateFixed className="h-3.5 w-3.5 shrink-0" />
                   )}
                   <span>Near Me</span>
                 </button>
@@ -988,7 +988,7 @@ export function MobileTransitApp({
                     );
                     if (found) handleSelectDistrict(found);
                   }}
-                  className="max-w-[175px] rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none"
+                  className="min-w-0 max-w-[140px] sm:max-w-[175px] truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none"
                 >
                   {ALL_TN_DISTRICTS.map((h) => (
                     <option key={h.district} value={h.district}>
@@ -1001,23 +1001,23 @@ export function MobileTransitApp({
                 </select>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <input
                   type="date"
                   value={travelDate}
                   onChange={(e) => setTravelDate(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-medium text-slate-700"
                 />
                 <button
                   type="button"
                   onClick={() => setUseCustomTime((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold cursor-pointer ${
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
                     useCustomTime
                       ? "border-blue-500 bg-blue-50 text-blue-700"
                       : "border-slate-200 bg-slate-50 text-slate-600"
                   }`}
                 >
-                  <Clock className="h-3 w-3" />
+                  <Clock className="h-3 w-3 shrink-0" />
                   <span>{useCustomTime ? customTime : "Now"}</span>
                 </button>
               </div>
@@ -1225,14 +1225,14 @@ export function MobileTransitApp({
                 <button
                   type="submit"
                   disabled={searchingTrips || (!toQuery.trim() && !toStopId)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-45 cursor-pointer"
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-blue-600 px-3.5 sm:px-4 text-sm font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-45 cursor-pointer"
                 >
                   {searchingTrips ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
                   ) : (
-                    <Search className="h-4 w-4" />
+                    <Search className="h-4 w-4 shrink-0" />
                   )}
-                  <span className="hidden sm:inline">Go</span>
+                  <span>Go</span>
                 </button>
 
                 {/* Autocomplete: Bus Numbers shown ONLY when From is at District default */}

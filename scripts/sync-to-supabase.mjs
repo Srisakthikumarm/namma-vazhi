@@ -263,6 +263,85 @@ async function main() {
     await upsertBatched("bus_reports", reports, "report_id");
   }
 
+  if (process.argv.includes("--clean") || process.argv.includes("--prune")) {
+    console.log("Pruning stale non-ADM rows in Supabase to match local SQLite 1:1...");
+    const sqliteTrips = new Set(db.prepare("SELECT trip_id FROM trips").all().map((r) => r.trip_id));
+    const sqliteRoutes = new Set(db.prepare("SELECT route_id FROM routes").all().map((r) => r.route_id));
+    const sqliteCanon = new Set(
+      db.prepare("SELECT MIN(trip_id) AS tid FROM trips GROUP BY route_id").all().map((r) => r.tid)
+    );
+
+    const staleTrips = [];
+    let offset = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from("trips")
+        .select("trip_id")
+        .order("trip_id", { ascending: true })
+        .range(offset, offset + 999);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      for (const row of data) {
+        if (!row.trip_id.startsWith("ADM-") && !sqliteTrips.has(row.trip_id)) {
+          staleTrips.push(row.trip_id);
+        }
+      }
+      offset += data.length;
+    }
+    console.log(`  Found ${staleTrips.length} stale trips to prune...`);
+    for (let i = 0; i < staleTrips.length; i += 400) {
+      const { error } = await supabase.from("trips").delete().in("trip_id", staleTrips.slice(i, i + 400));
+      if (error) throw error;
+    }
+
+    const staleTsTrips = new Set();
+    let tsOff = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from("trip_stops")
+        .select("trip_id")
+        .order("trip_id", { ascending: true })
+        .range(tsOff, tsOff + 999);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      for (const row of data) {
+        if (!row.trip_id.startsWith("ADM-") && !sqliteCanon.has(row.trip_id)) {
+          staleTsTrips.add(row.trip_id);
+        }
+      }
+      tsOff += data.length;
+    }
+    const staleTsArr = Array.from(staleTsTrips);
+    console.log(`  Found ${staleTsArr.length} non-canonical trip_stops trip_ids to prune...`);
+    for (let i = 0; i < staleTsArr.length; i += 400) {
+      const { error } = await supabase.from("trip_stops").delete().in("trip_id", staleTsArr.slice(i, i + 400));
+      if (error) throw error;
+    }
+
+    const staleRoutes = [];
+    let rOff = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from("routes")
+        .select("route_id")
+        .order("route_id", { ascending: true })
+        .range(rOff, rOff + 999);
+      if (error) throw error;
+      if (!data || data.length === 0) break;
+      for (const row of data) {
+        if (!row.route_id.startsWith("ADM-") && !sqliteRoutes.has(row.route_id)) {
+          staleRoutes.push(row.route_id);
+        }
+      }
+      rOff += data.length;
+    }
+    console.log(`  Found ${staleRoutes.length} stale routes to prune...`);
+    for (let i = 0; i < staleRoutes.length; i += 400) {
+      const { error } = await supabase.from("routes").delete().in("route_id", staleRoutes.slice(i, i + 400));
+      if (error) throw error;
+    }
+  }
+
   console.log("Supabase sync completed cleanly!");
 }
 

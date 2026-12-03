@@ -212,7 +212,7 @@ export async function cloudSearchStops(
     .from("stops")
     .select("*")
     .eq("is_active", true)
-    .limit(Math.min(300, Math.max(limit * 4, 150)));
+    .limit(Math.min(400, Math.max(limit * 5, 200)));
 
   if (hasDist) {
     req = req.ilike("district", normDist);
@@ -269,7 +269,7 @@ export async function cloudFindStopsInBounds(
     .lte("lat", maxLat)
     .gte("lng", minLng)
     .lte("lng", maxLng)
-    .limit(400);
+    .limit(1000);
   if (error || !data) return [];
   return data.map((r) => mapStop(r as Record<string, unknown>));
 }
@@ -610,7 +610,7 @@ export async function cloudSearchRoutesAndServices(params: {
         .in("route_id", routeIds)
         .eq("is_active", true)
         .order("departure_time", { ascending: true })
-        .limit(250),
+        .limit(1000),
       sb
         .from("trips")
         .select("trip_id, departure_time")
@@ -781,7 +781,7 @@ export async function cloudSearchRoutesAndServices(params: {
               .in("route_id", allPatRoutes)
               .eq("is_active", true)
               .order("departure_time", { ascending: true })
-              .limit(200),
+              .limit(500),
           ]);
 
           const routeMap = new Map(
@@ -1057,12 +1057,22 @@ export async function cloudDiscoverNearbyBuses(params: {
 
   const dLat = radiusKm / 111.0;
   const dLng = radiusKm / (111.0 * Math.cos((lat * Math.PI) / 180));
-  const rawStops = await cloudFindStopsInBounds(
-    lat - dLat,
-    lat + dLat,
-    lng - dLng,
-    lng + dLng
+  const { data: sortedStopRows, error: sortedStopErr } = await sb.rpc(
+    "find_nearby_stops_sorted",
+    {
+      center_lat: lat,
+      center_lng: lng,
+      min_lat: lat - dLat,
+      max_lat: lat + dLat,
+      min_lng: lng - dLng,
+      max_lng: lng + dLng,
+      max_rows: 100,
+    }
   );
+  const rawStops =
+    !sortedStopErr && Array.isArray(sortedStopRows) && sortedStopRows.length > 0
+      ? sortedStopRows.map((r: Record<string, unknown>) => mapStop(r))
+      : await cloudFindStopsInBounds(lat - dLat, lat + dLat, lng - dLng, lng + dLng);
 
   const stopsWithDist = rawStops
     .map((s) => ({
@@ -1074,7 +1084,7 @@ export async function cloudDiscoverNearbyBuses(params: {
 
   const scopedStops = stopIdFilter
     ? stopsWithDist.filter((x) => x.stop.stopId === stopIdFilter)
-    : stopsWithDist.slice(0, 12);
+    : stopsWithDist.slice(0, 45);
 
   if (scopedStops.length === 0) {
     return {
@@ -1092,7 +1102,7 @@ export async function cloudDiscoverNearbyBuses(params: {
   const [{ data: passingRows }, { sources, calendars }] = await Promise.all([
     sb.rpc("find_routes_passing_stops", {
       stop_ids: stopIds,
-      max_rows: 100,
+      max_rows: 800,
     }),
     getAllSourcesAndCalendars(),
   ]);
@@ -1104,10 +1114,10 @@ export async function cloudDiscoverNearbyBuses(params: {
     new Set((passingRows ?? []).map((p: Record<string, unknown>) => String(p.sample_trip_id)))
   );
 
-  // Filter trip departure window around current IST clock (e.g. -2h..+4h) when not fullDay
+  // Filter trip departure window around current IST clock (-45m..+3.5h) so past morning trips never starve .limit()
   const istNowStr = formatLocalTimeStr(referenceNow);
   const istNowMins = parseHhMmToMins(istNowStr) ?? 0;
-  const minDepMins = Math.max(0, istNowMins - 150);
+  const minDepMins = Math.max(0, istNowMins - 45);
   const maxDepMins = Math.min(1439, istNowMins + 210);
   const minDepStr = `${String(Math.floor(minDepMins / 60)).padStart(2, "0")}:${String(minDepMins % 60).padStart(2, "0")}`;
   const maxDepStr = `${String(Math.floor(maxDepMins / 60)).padStart(2, "0")}:${String(maxDepMins % 60).padStart(2, "0")}`;
@@ -1118,7 +1128,7 @@ export async function cloudDiscoverNearbyBuses(params: {
     .in("route_id", routeIds)
     .eq("is_active", true)
     .order("departure_time", { ascending: true })
-    .limit(250);
+    .limit(1000);
 
   if (!fullDay) {
     if (istNowMins + 210 < 1440) {
@@ -1171,7 +1181,11 @@ export async function cloudDiscoverNearbyBuses(params: {
     }
   }
 
-  const nearbyStops: NearbyStopSummary[] = stopsWithDist.slice(0, 14).map((x) => {
+  const servedStops = stopsWithDist.filter(
+    (x) => (routeCodesByStop.get(x.stop.stopId)?.size ?? 0) > 0
+  );
+  const nearbyStopPool = servedStops.length > 0 ? servedStops : stopsWithDist;
+  const nearbyStops: NearbyStopSummary[] = nearbyStopPool.slice(0, 14).map((x) => {
     const meters = Math.round(x.distKm * 1000);
     return {
       stop: x.stop,
