@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Analytics } from "@vercel/analytics/next";
 import { HeaderBrandLink } from "@/components/BrandLogos";
 import "./globals.css";
 
@@ -39,6 +40,7 @@ export default function RootLayout({
         </header>
 
         <main className="mx-auto max-w-7xl px-3 py-3 sm:px-5 sm:py-4">{children}</main>
+        <Analytics />
       </body>
     </html>
   );
