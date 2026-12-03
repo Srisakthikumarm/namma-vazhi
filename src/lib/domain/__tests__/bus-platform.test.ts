@@ -8,7 +8,7 @@ import {
 } from "@/lib/domain/admin";
 import { getTripDetail } from "@/lib/domain/estimation";
 import { buildCommuterInstructions, discoverNearbyBuses, haversineDistanceKm } from "@/lib/domain/nearby";
-import { quickCreateBusServiceAdmin } from "@/lib/domain/quick-bus";
+import { quickCreateBusServiceAdmin, quickUpdateBusServiceAdmin } from "@/lib/domain/quick-bus";
 import { searchRoutesAndServices } from "@/lib/domain/schedule";
 import { findBestFeederBusForTrip } from "@/lib/domain/transfers";
 
@@ -610,5 +610,81 @@ describe("Regional Bus Intelligence Platform MVP Domain Suite", () => {
       });
       expect(steps.some((s) => s.title.includes("Feeder Bus K12"))).toBe(true);
     }
+  });
+
+  it("Admin quickUpdateBusServiceAdmin replaces wrong route code, stops, and timings and updates passenger search", () => {
+    const now = new Date("2026-11-30T08:00:00+05:30");
+    const db = createTestDb(now);
+
+    const created = quickCreateBusServiceAdmin(db, {
+      routeCode: "45A",
+      district: "Tiruppur",
+      operator: "TNSTC (Tiruppur)",
+      serviceType: "Ordinary",
+      originName: "Tiruppur New Bus Stand",
+      intermediateStopsText: "Wrong Stop",
+      destinationName: "Avinashi",
+      departureTimesText: "09:00",
+      minutesPerHop: 15,
+      editor: "tnadmin",
+      stopCoordinates: {
+        "tiruppur new bus stand": { lat: 11.116, lng: 77.339 },
+        "wrong stop": { lat: 11.45, lng: 77.85 },
+        avinashi: { lat: 11.192, lng: 77.268 },
+      },
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const updated = quickUpdateBusServiceAdmin(db, {
+      routeId: created.route.routeId,
+      routeCode: "45B",
+      district: "Tiruppur",
+      operator: "TNSTC (Tiruppur)",
+      serviceType: "Express",
+      originName: "Tiruppur New Bus Stand",
+      intermediateStopsText: "Kanakkampalayam",
+      destinationName: "Avinashi",
+      departureTimesText: "09:30, 14:15",
+      minutesPerHop: 12,
+      editor: "tnadmin",
+      stopCoordinates: {
+        "tiruppur new bus stand": { lat: 11.116, lng: 77.339 },
+        kanakkampalayam: { lat: 11.168, lng: 77.338 },
+        avinashi: { lat: 11.192, lng: 77.268 },
+      },
+    });
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) return;
+
+    expect(updated.route.routeCode).toBe("45B");
+    expect(updated.route.serviceType).toBe("Express");
+    expect(updated.trips.map((t) => t.departureTime)).toEqual(["09:30", "14:15"]);
+    expect(updated.firstTripStops.map((s) => s.stop.name)).toEqual([
+      "Tiruppur New Bus Stand",
+      "Kanakkampalayam",
+      "Avinashi",
+    ]);
+
+    const res = searchRoutesAndServices(db, {
+      originQuery: "Tiruppur New Bus Stand",
+      destinationQuery: "Kanakkampalayam",
+      travelDate: "2026-11-30",
+      referenceNow: now,
+    });
+    expect(res.status).toBe("success");
+    expect(res.matches.length).toBe(2);
+    expect(res.matches.some((m) => m.route.routeCode === "45B")).toBe(true);
+    expect(res.matches.some((m) => m.route.routeCode === "45A")).toBe(false);
+
+    expect(db.getTrips(true).filter((t) => t.routeId === created.route.routeId).length).toBe(2);
+
+    const oldRes = searchRoutesAndServices(db, {
+      originQuery: "Wrong Stop",
+      destinationQuery: "Avinashi",
+      travelDate: "2026-11-30",
+      referenceNow: now,
+    });
+    expect(oldRes.status).toBe("no_matching_route");
   });
 });

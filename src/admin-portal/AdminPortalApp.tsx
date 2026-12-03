@@ -172,6 +172,21 @@ export function AdminPortalApp() {
   const [qbMinsPerHop, setQbMinsPerHop] = useState(12);
   const [qbBusy, setQbBusy] = useState(false);
 
+  // Inline Route Edit modal state
+  const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editDistrict, setEditDistrict] = useState("Tamil Nadu");
+  const [editRouteCode, setEditRouteCode] = useState("");
+  const [editOperator, setEditOperator] = useState("TNSTC");
+  const [editServiceType, setEditServiceType] =
+    useState<BusRoute["serviceType"]>("Ordinary");
+  const [editOrigin, setEditOrigin] = useState("");
+  const [editMidStops, setEditMidStops] = useState("");
+  const [editDest, setEditDest] = useState("");
+  const [editDeps, setEditDeps] = useState("06:30, 09:00, 14:30, 18:00");
+  const [editMinsPerHop, setEditMinsPerHop] = useState(12);
+
   const loadPortalData = useCallback(async (query = "") => {
     setLoading(true);
     try {
@@ -247,6 +262,117 @@ export function AdminPortalApp() {
   async function handleSignOut() {
     await fetch("/api/admin/auth", { method: "DELETE" });
     setSession(null);
+  }
+
+  async function handleStartEditRoute(routeId: string) {
+    setEditLoading(true);
+    setEditingRouteId(routeId);
+    try {
+      const res = await fetch(`/api/admin/routes?routeId=${encodeURIComponent(routeId)}`);
+      const json = await res.json();
+      if (!res.ok || !json.route) {
+        setEditingRouteId(null);
+        setBanner({
+          type: "err",
+          text: json.error || "Could not load route details for editing.",
+        });
+        return;
+      }
+
+      const route = json.route as BusRoute;
+      const loadedTrips = (json.trips ?? []) as Array<{ departureTime?: string }>;
+      const sampleStops = (json.sampleStops ?? []) as Array<{
+        scheduledDeparture?: string | null;
+        stop?: { name?: string; district?: string };
+      }>;
+
+      const nameParts = route.name.split(/\s+-\s+|\s+to\s+/i);
+      const origin = sampleStops[0]?.stop?.name || nameParts[0]?.trim() || "";
+      const dest =
+        sampleStops.length > 1
+          ? sampleStops[sampleStops.length - 1]?.stop?.name || ""
+          : nameParts[1]?.trim() || "";
+      const mid =
+        sampleStops.length > 2
+          ? sampleStops
+              .slice(1, -1)
+              .map((s) => s.stop?.name || "")
+              .filter(Boolean)
+              .join(", ")
+          : "";
+      const deps = loadedTrips
+        .map((t) => t.departureTime || "")
+        .filter(Boolean)
+        .join(", ");
+
+      let minsHop = 12;
+      const t0 = sampleStops[0]?.scheduledDeparture;
+      const t1 = sampleStops[1]?.scheduledDeparture;
+      if (t0 && t1 && /^\d{1,2}:\d{2}$/.test(t0) && /^\d{1,2}:\d{2}$/.test(t1)) {
+        const [h0, m0] = t0.split(":").map(Number);
+        const [h1, m1] = t1.split(":").map(Number);
+        let diff = h1 * 60 + m1 - (h0 * 60 + m0);
+        if (diff < 0) diff += 1440;
+        if (diff >= 4 && diff <= 60) minsHop = diff;
+      }
+
+      setEditRouteCode(route.routeCode || "");
+      setEditOperator(route.operator || "TNSTC");
+      setEditServiceType(route.serviceType || "Ordinary");
+      setEditDistrict(sampleStops[0]?.stop?.district || "Tamil Nadu");
+      setEditOrigin(origin);
+      setEditMidStops(mid);
+      setEditDest(dest);
+      setEditDeps(deps || "06:30, 09:00, 14:30, 18:00");
+      setEditMinsPerHop(minsHop);
+    } catch (err) {
+      setEditingRouteId(null);
+      setBanner({ type: "err", text: (err as Error).message });
+    } finally {
+      setEditLoading(false);
+    }
+  }
+
+  async function handleSaveEditRoute(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingRouteId) return;
+    setEditBusy(true);
+    try {
+      const res = await fetch("/api/admin/routes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          routeId: editingRouteId,
+          district: editDistrict,
+          routeCode: editRouteCode,
+          operator: editOperator,
+          serviceType: editServiceType,
+          originName: editOrigin,
+          intermediateStopsText: editMidStops,
+          destinationName: editDest,
+          departureTimesText: editDeps,
+          minutesPerHop: editMinsPerHop,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setBanner({
+          type: "err",
+          text: (json.errors ?? ["Failed to update route."]).join(" "),
+        });
+      } else {
+        setBanner({
+          type: "ok",
+          text: `Updated Bus ${json.route.routeCode} (${json.route.name}) with ${json.trips.length} trip(s) in backend database & passenger search.`,
+        });
+        setEditingRouteId(null);
+        await loadPortalData(searchQ);
+      }
+    } catch (err) {
+      setBanner({ type: "err", text: (err as Error).message });
+    } finally {
+      setEditBusy(false);
+    }
   }
 
   async function handleReportAction(
@@ -614,6 +740,175 @@ export function AdminPortalApp() {
           </div>
         )}
 
+        {editingRouteId && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Edit Bus, Route, Stops &amp; Timings
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Updates the route, stop sequence, and departure timings in
+                    both backend database (SQLite / Supabase) and passenger search.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingRouteId(null)}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              {editLoading ? (
+                <p className="py-6 text-center text-xs font-semibold text-slate-500">
+                  Loading route stops and timings...
+                </p>
+              ) : (
+                <form onSubmit={handleSaveEditRoute} className="space-y-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                    <div>
+                      <label className="text-[11px] font-bold uppercase text-slate-600">
+                        Bus Number *
+                      </label>
+                      <input
+                        value={editRouteCode}
+                        onChange={(e) => setEditRouteCode(e.target.value)}
+                        required
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold uppercase text-slate-600">
+                        District *
+                      </label>
+                      <input
+                        value={editDistrict}
+                        onChange={(e) => setEditDistrict(e.target.value)}
+                        required
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold uppercase text-slate-600">
+                        Operator
+                      </label>
+                      <input
+                        value={editOperator}
+                        onChange={(e) => setEditOperator(e.target.value)}
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold uppercase text-slate-600">
+                        Bus Type
+                      </label>
+                      <select
+                        value={editServiceType}
+                        onChange={(e) =>
+                          setEditServiceType(e.target.value as BusRoute["serviceType"])
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value="Ordinary">Ordinary / Town</option>
+                        <option value="Mofussil">Mofussil</option>
+                        <option value="Express">Express</option>
+                        <option value="Deluxe">Deluxe</option>
+                        <option value="AC">AC</option>
+                        <option value="Ultra Deluxe">Ultra Deluxe</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="text-[11px] font-bold uppercase text-slate-600">
+                        Starting Stop / Origin *
+                      </label>
+                      <input
+                        value={editOrigin}
+                        onChange={(e) => setEditOrigin(e.target.value)}
+                        required
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold uppercase text-slate-600">
+                        Final Destination *
+                      </label>
+                      <input
+                        value={editDest}
+                        onChange={(e) => setEditDest(e.target.value)}
+                        required
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold uppercase text-slate-600">
+                      Intermediate Stops (comma-separated)
+                    </label>
+                    <input
+                      value={editMidStops}
+                      onChange={(e) => setEditMidStops(e.target.value)}
+                      placeholder="e.g. Kanakkampalayam, Perumanallur"
+                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-bold uppercase text-slate-600">
+                        Departure Timings (24h HH:MM, comma-separated) *
+                      </label>
+                      <input
+                        value={editDeps}
+                        onChange={(e) => setEditDeps(e.target.value)}
+                        required
+                        placeholder="06:30, 09:00, 14:30, 18:00"
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold uppercase text-slate-600">
+                        Minutes Between Stops
+                      </label>
+                      <input
+                        type="number"
+                        min={4}
+                        max={60}
+                        value={editMinsPerHop}
+                        onChange={(e) => setEditMinsPerHop(Number(e.target.value) || 12)}
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingRouteId(null)}
+                      className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={editBusy}
+                      className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      {editBusy ? "Saving Changes..." : "Save Changes to Backend"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Navigation Tabs */}
         <div className="flex flex-wrap gap-2">
           {(
@@ -624,7 +919,7 @@ export function AdminPortalApp() {
                 icon: Inbox,
               },
               { id: "quick_add", label: "Easy Add Bus & Route", icon: PlusCircle },
-              { id: "manage", label: "Manage / Delete Routes", icon: Bus },
+              { id: "manage", label: "Manage / Edit Routes", icon: Bus },
               { id: "backend", label: "Supabase & Audit Log", icon: Database },
             ] as const
           ).map((t) => {
@@ -1033,6 +1328,25 @@ export function AdminPortalApp() {
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
+                          onClick={() => void handleStartEditRoute(r.routeId)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                          title="Edit Bus No., Route, Stops & Timings"
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          >
+                            <path d="M12 20h9" />
+                            <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                          </svg>
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() =>
                             void handleToggleRoute(r.routeId, !r.isActive)
                           }
@@ -1081,14 +1395,24 @@ export function AdminPortalApp() {
                           {t.stops?.length ?? 0} stops · {t.tripId}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteTrip(t.tripId)}
-                        className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
-                        title="Delete Trip Permanently"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleStartEditRoute(t.routeId)}
+                          className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                          title="Edit Bus Route, Stops & Timings"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteTrip(t.tripId)}
+                          className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                          title="Delete Trip Permanently"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

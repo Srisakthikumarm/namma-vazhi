@@ -1437,7 +1437,7 @@ export async function cloudGetTripDetail(params: {
   return detail;
 }
 
-export async function cloudQuickCreateBus(input: {
+interface QuickBusCloudInput {
   routeCode: string;
   district: string;
   operator: string;
@@ -1448,8 +1448,9 @@ export async function cloudQuickCreateBus(input: {
   departureTimesText: string;
   minutesPerHop?: number;
   editor: string;
-}) {
-  const sb = getClient();
+}
+
+function validateCloudQuickBusInput(input: QuickBusCloudInput) {
   const routeCode = input.routeCode.trim().toUpperCase();
   const district = input.district.trim();
   const originName = input.originName.trim();
@@ -1468,7 +1469,26 @@ export async function cloudQuickCreateBus(input: {
     };
   }
 
-  const stopNames = extractQuickBusStopNames(input);
+  return {
+    ok: true as const,
+    routeCode,
+    district,
+    originName,
+    destinationName,
+    operator,
+    departures,
+    defaultHop: Math.max(4, Math.min(60, input.minutesPerHop ?? 12)),
+  };
+}
+
+async function resolveOrCreateCloudQuickStops(
+  sb: ReturnType<typeof getClient>,
+  stopNames: string[],
+  district: string
+): Promise<
+  | { ok: true; resolvedStops: StopLocation[]; stopsCreated: StopLocation[] }
+  | { ok: false; errors: string[] }
+> {
   const resolvedStops: StopLocation[] = [];
   const stopsCreated: StopLocation[] = [];
 
@@ -1517,36 +1537,23 @@ export async function cloudQuickCreateBus(input: {
     resolvedStops.push(newStop);
   }
 
-  const nowIso = new Date().toISOString();
-  const routeId = `ADM-RTE-${routeCode.replace(/[^A-Z0-9]+/g, "-")}-${Date.now().toString(36).slice(-5)}`.toUpperCase();
-  const route: BusRoute = {
-    routeId,
-    routeCode,
-    name: `${originName} - ${destinationName}`,
-    operator,
-    serviceType: input.serviceType || "Ordinary",
-    directionLabel: `${originName} - ${destinationName}`,
-    isActive: true,
-    sourceId: "SRC-RTC-OFFICIAL",
-    updatedAt: nowIso,
-    version: 1,
-  };
+  return { ok: true as const, resolvedStops, stopsCreated };
+}
 
-  const { error: rErr } = await sb.from("routes").insert({
-    route_id: route.routeId,
-    route_code: route.routeCode,
-    name: route.name,
-    operator: route.operator,
-    service_type: route.serviceType,
-    direction_label: route.directionLabel,
-    is_active: true,
-    source_id: route.sourceId,
-    updated_at: route.updatedAt,
-    version: 1,
-  });
-  if (rErr) return { ok: false as const, errors: [rErr.message] };
-
-  const defaultHop = Math.max(4, Math.min(60, input.minutesPerHop ?? 12));
+async function insertCloudRouteTrips(
+  sb: ReturnType<typeof getClient>,
+  routeId: string,
+  routeCode: string,
+  destinationName: string,
+  departures: string[],
+  resolvedStops: StopLocation[],
+  defaultHop: number,
+  nowIso: string,
+  isActive = true
+): Promise<
+  | { ok: true; createdTrips: BusTrip[]; firstTripStops: TripStopWithMeta[] }
+  | { ok: false; errors: string[] }
+> {
   const cumMins = [0];
   for (let i = 1; i < resolvedStops.length; i++) {
     const prev = resolvedStops[i - 1];
@@ -1577,11 +1584,11 @@ export async function cloudQuickCreateBus(input: {
       crossesMidnight: endTime.dayOffset > 0,
       sourceId: "SRC-RTC-OFFICIAL",
       updatedAt: nowIso,
-      isActive: true,
+      isActive,
       conflictingSourceNote: null,
     };
 
-    await sb.from("trips").insert({
+    const { error: tErr } = await sb.from("trips").insert({
       trip_id: trip.tripId,
       route_id: trip.routeId,
       calendar_id: trip.calendarId,
@@ -1591,8 +1598,9 @@ export async function cloudQuickCreateBus(input: {
       crosses_midnight: trip.crossesMidnight,
       source_id: trip.sourceId,
       updated_at: trip.updatedAt,
-      is_active: true,
+      is_active: isActive,
     });
+    if (tErr) return { ok: false as const, errors: [tErr.message] };
 
     const tsRows = resolvedStops.map((st, idx) => {
       const t = addMinutesToHhMm(dep, cumMins[idx]);
@@ -1606,7 +1614,8 @@ export async function cloudQuickCreateBus(input: {
         timing_reliable: true,
       };
     });
-    await sb.from("trip_stops").insert(tsRows);
+    const { error: tsErr } = await sb.from("trip_stops").insert(tsRows);
+    if (tsErr) return { ok: false as const, errors: [tsErr.message] };
 
     createdTrips.push(trip);
     if (firstTripStops.length === 0) {
@@ -1623,7 +1632,172 @@ export async function cloudQuickCreateBus(input: {
     }
   }
 
-  return { ok: true as const, stopsCreated, route, trips: createdTrips, firstTripStops };
+  return { ok: true as const, createdTrips, firstTripStops };
+}
+
+export async function cloudQuickCreateBus(input: QuickBusCloudInput) {
+  const sb = getClient();
+  const parsed = validateCloudQuickBusInput(input);
+  if (!parsed.ok) return parsed;
+
+  const stopNames = extractQuickBusStopNames(input);
+  const stopRes = await resolveOrCreateCloudQuickStops(sb, stopNames, parsed.district);
+  if (!stopRes.ok) return stopRes;
+
+  const nowIso = new Date().toISOString();
+  const routeId = `ADM-RTE-${parsed.routeCode.replace(/[^A-Z0-9]+/g, "-")}-${Date.now().toString(36).slice(-5)}`.toUpperCase();
+  const route: BusRoute = {
+    routeId,
+    routeCode: parsed.routeCode,
+    name: `${parsed.originName} - ${parsed.destinationName}`,
+    operator: parsed.operator,
+    serviceType: input.serviceType || "Ordinary",
+    directionLabel: `${parsed.originName} - ${parsed.destinationName}`,
+    isActive: true,
+    sourceId: "SRC-RTC-OFFICIAL",
+    updatedAt: nowIso,
+    version: 1,
+  };
+
+  const { error: rErr } = await sb.from("routes").insert({
+    route_id: route.routeId,
+    route_code: route.routeCode,
+    name: route.name,
+    operator: route.operator,
+    service_type: route.serviceType,
+    direction_label: route.directionLabel,
+    is_active: true,
+    source_id: route.sourceId,
+    updated_at: route.updatedAt,
+    version: 1,
+  });
+  if (rErr) return { ok: false as const, errors: [rErr.message] };
+
+  const tripRes = await insertCloudRouteTrips(
+    sb,
+    routeId,
+    parsed.routeCode,
+    parsed.destinationName,
+    parsed.departures,
+    stopRes.resolvedStops,
+    parsed.defaultHop,
+    nowIso,
+    true
+  );
+  if (!tripRes.ok) return tripRes;
+
+  return {
+    ok: true as const,
+    stopsCreated: stopRes.stopsCreated,
+    route,
+    trips: tripRes.createdTrips,
+    firstTripStops: tripRes.firstTripStops,
+  };
+}
+
+export async function cloudUpdateRouteAndSchedule(
+  input: QuickBusCloudInput & { routeId: string; isActive?: boolean }
+) {
+  const sb = getClient();
+  const routeId = input.routeId.trim();
+  if (!routeId) {
+    return { ok: false as const, errors: ["Missing routeId."] };
+  }
+
+  const parsed = validateCloudQuickBusInput(input);
+  if (!parsed.ok) return parsed;
+
+  const { data: existingRow, error: lookupErr } = await sb
+    .from("routes")
+    .select("*")
+    .eq("route_id", routeId)
+    .maybeSingle();
+  if (lookupErr) return { ok: false as const, errors: [lookupErr.message] };
+  if (!existingRow) {
+    return { ok: false as const, errors: ["Route not found in Supabase."] };
+  }
+
+  const stopNames = extractQuickBusStopNames(input);
+  const stopRes = await resolveOrCreateCloudQuickStops(sb, stopNames, parsed.district);
+  if (!stopRes.ok) return stopRes;
+
+  const nowIso = new Date().toISOString();
+  const existingObj = existingRow as Record<string, unknown>;
+  const nextActive = input.isActive ?? Boolean(existingObj.is_active);
+  const nextVersion =
+    (typeof existingObj.version === "number" ? existingObj.version : 1) + 1;
+
+  const route: BusRoute = {
+    routeId,
+    routeCode: parsed.routeCode,
+    name: `${parsed.originName} - ${parsed.destinationName}`,
+    operator: parsed.operator,
+    serviceType: input.serviceType || "Ordinary",
+    directionLabel: `${parsed.originName} - ${parsed.destinationName}`,
+    isActive: nextActive,
+    sourceId:
+      typeof existingObj.source_id === "string"
+        ? existingObj.source_id
+        : "SRC-RTC-OFFICIAL",
+    updatedAt: nowIso,
+    version: nextVersion,
+  };
+
+  const { error: uErr } = await sb
+    .from("routes")
+    .update({
+      route_code: route.routeCode,
+      name: route.name,
+      operator: route.operator,
+      service_type: route.serviceType,
+      direction_label: route.directionLabel,
+      is_active: route.isActive,
+      updated_at: route.updatedAt,
+      version: route.version,
+    })
+    .eq("route_id", routeId);
+  if (uErr) return { ok: false as const, errors: [uErr.message] };
+
+  const { data: oldTrips } = await sb
+    .from("trips")
+    .select("trip_id")
+    .eq("route_id", routeId);
+  const oldTripIds = (oldTrips ?? [])
+    .map((row) => {
+      const id = (row as { trip_id?: unknown }).trip_id;
+      return typeof id === "string" ? id : "";
+    })
+    .filter(Boolean);
+
+  for (let i = 0; i < oldTripIds.length; i += 200) {
+    await sb
+      .from("trip_stops")
+      .delete()
+      .in("trip_id", oldTripIds.slice(i, i + 200));
+  }
+  const { error: delErr } = await sb.from("trips").delete().eq("route_id", routeId);
+  if (delErr) return { ok: false as const, errors: [delErr.message] };
+
+  const tripRes = await insertCloudRouteTrips(
+    sb,
+    routeId,
+    parsed.routeCode,
+    parsed.destinationName,
+    parsed.departures,
+    stopRes.resolvedStops,
+    parsed.defaultHop,
+    nowIso,
+    route.isActive
+  );
+  if (!tripRes.ok) return tripRes;
+
+  return {
+    ok: true as const,
+    stopsCreated: stopRes.stopsCreated,
+    route,
+    trips: tripRes.createdTrips,
+    firstTripStops: tripRes.firstTripStops,
+  };
 }
 
 export async function cloudGetOverview(q = "") {
@@ -1786,20 +1960,23 @@ export async function cloudDeleteReport(reportId: string): Promise<boolean> {
   return !error;
 }
 
-export async function cloudGetRouteDetail(routeId: string) {
+export async function cloudGetRouteDetail(routeId: string, includeInactive = false) {
   const sb = getClient();
   const { data: rRow } = await sb
     .from("routes")
     .select("*")
     .eq("route_id", routeId)
     .maybeSingle();
-  if (!rRow || !rRow.is_active) return null;
+  if (!rRow || (!includeInactive && !rRow.is_active)) return null;
   const route = mapRoute(rRow as Record<string, unknown>);
-  const { data: tRows } = await sb
+  let tripQuery = sb
     .from("trips")
     .select("*")
-    .eq("route_id", routeId)
-    .eq("is_active", true)
+    .eq("route_id", routeId);
+  if (!includeInactive) {
+    tripQuery = tripQuery.eq("is_active", true);
+  }
+  const { data: tRows } = await tripQuery
     .order("departure_time", { ascending: true })
     .limit(50);
   const trips = (tRows ?? []).map((r) => mapTrip(r as Record<string, unknown>));

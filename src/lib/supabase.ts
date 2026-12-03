@@ -233,3 +233,13 @@ export async function deleteRouteOrTripInSupabase(
     // ignore
   }
 }
+
+export async function deleteRouteTripsInSupabase(routeId: string): Promise<void> {
+  const client = getSupabaseAdminClient();
+  if (!client) return;
+  try {
+    await client.from("trips").delete().eq("route_id", routeId);
+  } catch {
+    // ignore
+  }
+}

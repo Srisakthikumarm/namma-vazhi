@@ -86,18 +86,35 @@ export async function quickCreateBusServiceWithGeocoding(
   });
 }
 
-export function quickCreateBusServiceAdmin(
+export async function quickUpdateBusServiceWithGeocoding(
   db: BusDatabase,
-  input: QuickBusInput
-):
-  | {
-      ok: true;
-      stopsCreated: StopLocation[];
-      route: BusRoute;
-      trips: BusTrip[];
-      firstTripStops: TripStopWithMeta[];
-    }
-  | { ok: false; errors: string[] } {
+  input: QuickBusInput & { routeId: string }
+) {
+  const stopNames = extractQuickBusStopNames(input);
+  const coordMap: Record<string, { lat: number; lng: number }> = {
+    ...(input.stopCoordinates ?? {}),
+  };
+
+  await Promise.all(
+    stopNames.map(async (sname) => {
+      const existing = db
+        .searchStops(sname, 8, input.district)
+        .find((h) => h.name.toLowerCase() === sname.toLowerCase() && h.lat != null && h.lng != null);
+      if (existing || coordMap[sname.toLowerCase()]) return;
+      const geo = await geocodeStopLocation(sname, input.district);
+      if (geo) {
+        coordMap[sname.toLowerCase()] = geo;
+      }
+    })
+  );
+
+  return quickUpdateBusServiceAdmin(db, {
+    ...input,
+    stopCoordinates: coordMap,
+  });
+}
+
+function validateAndParseQuickBusInput(input: QuickBusInput) {
   const errors: string[] = [];
   const routeCode = input.routeCode.trim().toUpperCase();
   const district = input.district.trim();
@@ -130,23 +147,18 @@ export function quickCreateBusServiceAdmin(
     errors.push("Provide at least one valid departure time in HH:MM format (e.g., 06:30, 09:00).");
   }
 
-  if (errors.length > 0) {
-    return { ok: false, errors };
-  }
+  return { errors, routeCode, district, originName, destinationName, operator, departures };
+}
 
-  const sources = db.getSources();
-  const sourceId =
-    sources.find((s) => s.sourceId === "SRC-RTC-OFFICIAL")?.sourceId ??
-    sources[0]?.sourceId ??
-    "SRC-TN-TOWN-RURAL";
-  const cals = db.getCalendars();
-  const calId =
-    cals.find((c) => c.daysOfWeek.length === 7)?.calendarId ??
-    cals[0]?.calendarId ??
-    "CAL-DAILY";
-
+function resolveQuickBusStopsAndHops(
+  db: BusDatabase,
+  input: QuickBusInput,
+  sourceId: string
+):
+  | { ok: false; errors: string[] }
+  | { ok: true; stopsCreated: StopLocation[]; resolvedStops: StopLocation[]; cumulativeMins: number[] } {
   const stopNames = extractQuickBusStopNames(input);
-
+  const district = input.district.trim();
   const districtStops = db.searchStops("", 5, district);
   const anchorLat = districtStops[0]?.lat ?? 11.1271;
   const anchorLng = districtStops[0]?.lng ?? 78.6569;
@@ -185,6 +197,59 @@ export function quickCreateBusServiceAdmin(
     resolvedStops.push(res.data);
   }
 
+  const defaultMinsPerHop = Math.max(4, Math.min(60, input.minutesPerHop ?? 12));
+  const cumulativeMins: number[] = [0];
+  for (let i = 1; i < resolvedStops.length; i++) {
+    const prev = resolvedStops[i - 1];
+    const curr = resolvedStops[i];
+    let legMins = defaultMinsPerHop;
+    if (prev.lat != null && prev.lng != null && curr.lat != null && curr.lng != null) {
+      const km = haversineDistanceKm(prev.lat, prev.lng, curr.lat, curr.lng);
+      if (km >= 0.3 && km <= 120) {
+        legMins = Math.max(4, Math.round((km / 30) * 60));
+      }
+    }
+    cumulativeMins.push(cumulativeMins[i - 1] + legMins);
+  }
+
+  return { ok: true, stopsCreated, resolvedStops, cumulativeMins };
+}
+
+export function quickCreateBusServiceAdmin(
+  db: BusDatabase,
+  input: QuickBusInput
+):
+  | {
+      ok: true;
+      stopsCreated: StopLocation[];
+      route: BusRoute;
+      trips: BusTrip[];
+      firstTripStops: TripStopWithMeta[];
+    }
+  | { ok: false; errors: string[] } {
+  const parsed = validateAndParseQuickBusInput(input);
+  if (parsed.errors.length > 0) {
+    return { ok: false, errors: parsed.errors };
+  }
+  const { routeCode, originName, destinationName, operator, departures } = parsed;
+
+  const sources = db.getSources();
+  const sourceId =
+    sources.find((s) => s.sourceId === "SRC-RTC-OFFICIAL")?.sourceId ??
+    sources[0]?.sourceId ??
+    "SRC-TN-TOWN-RURAL";
+  const cals = db.getCalendars();
+  const calId =
+    cals.find((c) => c.daysOfWeek.length === 7)?.calendarId ??
+    cals[0]?.calendarId ??
+    "CAL-DAILY";
+
+  const stopPrep = resolveQuickBusStopsAndHops(db, input, sourceId);
+  if (!stopPrep.ok) {
+    return { ok: false, errors: stopPrep.errors };
+  }
+  const { stopsCreated, resolvedStops, cumulativeMins } = stopPrep;
+
   const routeId = `ADM-RTE-${slugify(routeCode)}-${Date.now().toString(36).slice(-5)}`.toUpperCase();
   const routeName = `${originName} - ${destinationName}`;
   const routeRes = createRouteAdmin(db, {
@@ -201,26 +266,6 @@ export function quickCreateBusServiceAdmin(
     return { ok: false, errors: routeRes.errors };
   }
   const createdRouteId = routeRes.data.routeId;
-
-  const defaultMinsPerHop = Math.max(4, Math.min(60, input.minutesPerHop ?? 12));
-  const cumulativeMins: number[] = [0];
-  for (let i = 1; i < resolvedStops.length; i++) {
-    const prev = resolvedStops[i - 1];
-    const curr = resolvedStops[i];
-    let legMins = defaultMinsPerHop;
-    if (
-      prev.lat != null &&
-      prev.lng != null &&
-      curr.lat != null &&
-      curr.lng != null
-    ) {
-      const km = haversineDistanceKm(prev.lat, prev.lng, curr.lat, curr.lng);
-      if (km >= 0.3 && km <= 120) {
-        legMins = Math.max(4, Math.round((km / 30) * 60));
-      }
-    }
-    cumulativeMins.push(cumulativeMins[i - 1] + legMins);
-  }
 
   const createdTrips: BusTrip[] = [];
   let firstTripStops: TripStopWithMeta[] = [];
@@ -267,6 +312,148 @@ export function quickCreateBusServiceAdmin(
     ok: true,
     stopsCreated,
     route: routeRes.data,
+    trips: createdTrips,
+    firstTripStops,
+  };
+}
+
+export function quickUpdateBusServiceAdmin(
+  db: BusDatabase,
+  input: QuickBusInput & { routeId: string }
+):
+  | {
+      ok: true;
+      stopsCreated: StopLocation[];
+      route: BusRoute;
+      trips: BusTrip[];
+      firstTripStops: TripStopWithMeta[];
+    }
+  | { ok: false; errors: string[] } {
+  const existingRoute = db.getRouteById(input.routeId.trim());
+  if (!existingRoute) {
+    return { ok: false, errors: [`Route "${input.routeId}" not found.`] };
+  }
+
+  const parsed = validateAndParseQuickBusInput(input);
+  if (parsed.errors.length > 0) {
+    return { ok: false, errors: parsed.errors };
+  }
+  const { routeCode, originName, destinationName, operator, departures } = parsed;
+
+  const sources = db.getSources();
+  const sourceId = db.getSourceById(existingRoute.sourceId)?.sourceId ?? sources[0]?.sourceId ?? "SRC-RTC-OFFICIAL";
+  const cals = db.getCalendars();
+  const calId =
+    cals.find((c) => c.daysOfWeek.length === 7)?.calendarId ??
+    cals[0]?.calendarId ??
+    "CAL-DAILY";
+
+  const stopPrep = resolveQuickBusStopsAndHops(db, input, sourceId);
+  if (!stopPrep.ok) {
+    return { ok: false, errors: stopPrep.errors };
+  }
+  const { stopsCreated, resolvedStops, cumulativeMins } = stopPrep;
+
+  const nowIso = new Date().toISOString();
+  const routeName = `${originName} - ${destinationName}`;
+  const updatedRoute: BusRoute = {
+    ...existingRoute,
+    routeCode,
+    name: routeName,
+    operator,
+    serviceType: input.serviceType || existingRoute.serviceType,
+    directionLabel: routeName,
+    updatedAt: nowIso,
+    version: existingRoute.version + 1,
+  };
+
+  db.db.exec("BEGIN");
+  try {
+    db.db
+      .prepare(
+        `UPDATE routes
+         SET route_code = ?, name = ?, operator = ?, service_type = ?, direction_label = ?, updated_at = ?, version = ?
+         WHERE route_id = ?`
+      )
+      .run(
+        updatedRoute.routeCode,
+        updatedRoute.name,
+        updatedRoute.operator,
+        updatedRoute.serviceType,
+        updatedRoute.directionLabel,
+        updatedRoute.updatedAt,
+        updatedRoute.version,
+        updatedRoute.routeId
+      );
+
+    db.db
+      .prepare("DELETE FROM trip_stops WHERE trip_id IN (SELECT trip_id FROM trips WHERE route_id = ?)")
+      .run(updatedRoute.routeId);
+    db.db.prepare("DELETE FROM trips WHERE route_id = ?").run(updatedRoute.routeId);
+
+    db.insertAudit({
+      auditId: `AUD-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      entityType: "route",
+      entityId: updatedRoute.routeId,
+      action: "update",
+      editor: input.editor.trim() || "admin",
+      sourceId,
+      summary: `Edited route ${updatedRoute.routeCode} (${updatedRoute.name}) with ${departures.length} departure(s).`,
+      beforeJson: JSON.stringify(existingRoute),
+      afterJson: JSON.stringify(updatedRoute),
+      createdAt: nowIso,
+    });
+    db.db.exec("COMMIT");
+  } catch (err) {
+    db.db.exec("ROLLBACK");
+    return { ok: false, errors: [(err as Error).message] };
+  }
+
+  const createdTrips: BusTrip[] = [];
+  let firstTripStops: TripStopWithMeta[] = [];
+
+  for (let tIdx = 0; tIdx < departures.length; tIdx++) {
+    const dep = departures[tIdx];
+    const tripId = `ADM-TRP-${slugify(routeCode)}-${dep.replace(":", "")}-${Date.now().toString(36).slice(-4)}-${tIdx}`.toUpperCase();
+    const stopsPayload = resolvedStops.map((st, idx) => {
+      const t = addMins(dep, cumulativeMins[idx]);
+      return {
+        stopId: st.stopId,
+        stopSequence: idx + 1,
+        scheduledArrival: t.hhmm,
+        scheduledDeparture: t.hhmm,
+        dayOffset: t.dayOffset,
+        timingReliable: true,
+      };
+    });
+
+    const tripRes = upsertTripWithScheduleAdmin(
+      db,
+      {
+        tripId,
+        routeId: updatedRoute.routeId,
+        calendarId: calId,
+        headsign: destinationName,
+        sourceId,
+        editor: input.editor,
+        isActive: updatedRoute.isActive,
+        stops: stopsPayload,
+      },
+      "create"
+    );
+    if (!tripRes.ok || !tripRes.data) {
+      return { ok: false, errors: tripRes.errors };
+    }
+    createdTrips.push(tripRes.data.trip);
+    if (firstTripStops.length === 0) {
+      firstTripStops = db.getTripStops(tripRes.data.trip.tripId);
+    }
+  }
+
+  return {
+    ok: true,
+    stopsCreated,
+    route: updatedRoute,
     trips: createdTrips,
     firstTripStops,
   };
