@@ -239,6 +239,16 @@ export async function cloudSearchStops(
     }
     const rDiff = hubRank(a) - hubRank(b);
     if (rDiff !== 0) return rDiff;
+    const prefId = (s: StopLocation) =>
+      s.stopId.startsWith("TN-DIST-") || s.stopId.startsWith("TN-LOC-")
+        ? 0
+        : s.stopId.startsWith("TNSTC-") || s.stopId.startsWith("MTC-")
+          ? 1
+          : s.stopId.startsWith("TTGL-")
+            ? 2
+            : 3;
+    const pDiff = prefId(a) - prefId(b);
+    if (pDiff !== 0) return pDiff;
     return a.name.localeCompare(b.name);
   });
 
@@ -394,6 +404,64 @@ async function cloudGetTripStops(
   });
 }
 
+function stripStopSuffix(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/\b(new\s+bus\s+stand|old\s+bus\s+stand|central\s+bus\s+stand|bus\s+stand|bus\s+station|bus\s+terminus|terminus|station|stand|depot)\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function expandCloudStopGroupIds(stop: StopLocation): Promise<string[]> {
+  const sb = getClient();
+  const baseName = stripStopSuffix(stop.name) || stop.name.trim().toLowerCase();
+  const safeBase = baseName.replace(/[%_,]/g, "");
+
+  const [sameDistRes, nearRes] = await Promise.all([
+    safeBase.length >= 3
+      ? sb
+          .from("stops")
+          .select("stop_id, name, town, district, lat, lng")
+          .eq("is_active", true)
+          .eq("district", stop.district)
+          .ilike("name", `%${safeBase}%`)
+          .limit(80)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    stop.lat != null && stop.lng != null
+      ? cloudFindStopsInBounds(
+          stop.lat - 0.018,
+          stop.lat + 0.018,
+          stop.lng - 0.018,
+          stop.lng + 0.018
+        )
+      : Promise.resolve([] as StopLocation[]),
+  ]);
+
+  const ids = new Set<string>([stop.stopId]);
+  for (const row of (sameDistRes.data ?? []) as Array<Record<string, unknown>>) {
+    const rName = stripStopSuffix(String(row.name ?? ""));
+    const rLat = row.lat != null ? Number(row.lat) : null;
+    const rLng = row.lng != null ? Number(row.lng) : null;
+    const sameBase = rName === baseName || rName === stripStopSuffix(stop.town);
+    const closeKm =
+      stop.lat != null && stop.lng != null && rLat != null && rLng != null
+        ? haversineDistanceKm(stop.lat, stop.lng, rLat, rLng) <= 2.0
+        : true;
+    if (sameBase && closeKm) {
+      ids.add(String(row.stop_id));
+    }
+  }
+  for (const n of nearRes) {
+    if (n.lat == null || n.lng == null || stop.lat == null || stop.lng == null) continue;
+    const dKm = haversineDistanceKm(stop.lat, stop.lng, n.lat, n.lng);
+    if (dKm <= 0.65 || (dKm <= 1.8 && stripStopSuffix(n.name) === baseName)) {
+      ids.add(n.stopId);
+    }
+  }
+  return Array.from(ids);
+}
+
 async function cloudResolveStopGroup(
   query: string,
   stopId?: string
@@ -412,25 +480,7 @@ async function cloudResolveStopGroup(
       .maybeSingle();
     if (data) {
       const stop = mapStop(data as Record<string, unknown>);
-      const same = await cloudSearchStops(stop.name, 10, stop.district);
-      const near =
-        stop.lat != null && stop.lng != null
-          ? (
-              await cloudFindStopsInBounds(
-                stop.lat - 0.005,
-                stop.lat + 0.005,
-                stop.lng - 0.005,
-                stop.lng + 0.005
-              )
-            ).filter((s) => haversineDistanceKm(stop.lat!, stop.lng!, s.lat!, s.lng!) <= 0.5)
-          : [];
-      const groupIds = Array.from(
-        new Set([
-          stop.stopId,
-          ...same.filter((s) => s.name.toLowerCase() === stop.name.toLowerCase()).map((s) => s.stopId),
-          ...near.map((s) => s.stopId),
-        ])
-      );
+      const groupIds = await expandCloudStopGroupIds(stop);
       return { resolved: stop, groupIds, candidates: [stop], ambiguous: false };
     }
   }
@@ -442,29 +492,7 @@ async function cloudResolveStopGroup(
 
   const qLower = query.trim().toLowerCase();
   const exact = hits.find((h) => h.name.toLowerCase() === qLower) ?? hits[0];
-  const near =
-    exact.lat != null && exact.lng != null
-      ? (
-          await cloudFindStopsInBounds(
-            exact.lat - 0.005,
-            exact.lat + 0.005,
-            exact.lng - 0.005,
-            exact.lng + 0.005
-          )
-        ).filter((s) => haversineDistanceKm(exact.lat!, exact.lng!, s.lat!, s.lng!) <= 0.5)
-      : [];
-  const groupIds = Array.from(
-    new Set([
-      ...hits
-        .filter(
-          (h) =>
-            h.stopId === exact.stopId ||
-            h.name.toLowerCase() === exact.name.toLowerCase()
-        )
-        .map((h) => h.stopId),
-      ...near.map((s) => s.stopId),
-    ])
-  );
+  const groupIds = await expandCloudStopGroupIds(exact);
 
   return {
     resolved: exact,
