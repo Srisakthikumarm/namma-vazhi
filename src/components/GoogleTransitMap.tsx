@@ -33,8 +33,53 @@ interface GoogleTransitMapProps {
   } | null;
   onMapClick?: (lat: number, lng: number) => void;
   onStopSelect?: (stopId: string) => void;
+  onBusSelect?: (tripId: string, stopId: string) => void;
+  onRadiusChange?: (radiusKm: number) => void;
   onLocateMe?: () => void;
   heightClass?: string;
+}
+
+export interface BusMarkerCluster {
+  id: string;
+  lat: number;
+  lng: number;
+  items: NearbyBusItem[];
+}
+
+/**
+ * Group nearby estimated buses within ~400 m cells so map route pills never overlap into unreadable blobs.
+ */
+export function clusterNearbyBuses(buses: NearbyBusItem[]): BusMarkerCluster[] {
+  const seen = new Set<string>();
+  const buckets: Record<string, BusMarkerCluster> = {};
+  const GRID = 0.004;
+
+  for (const bus of buses) {
+    if (bus.estimatedBusLat == null || bus.estimatedBusLng == null) continue;
+    const dedupeKey = `${bus.routeCode}::${bus.nearestStop.name.trim().toLowerCase()}::${bus.scheduledTimeAtStop}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const gx = Math.round(bus.estimatedBusLat / GRID);
+    const gy = Math.round(bus.estimatedBusLng / GRID);
+    const key = `${gx}:${gy}`;
+    const existing = buckets[key];
+    if (!existing) {
+      buckets[key] = {
+        id: key,
+        lat: bus.estimatedBusLat,
+        lng: bus.estimatedBusLng,
+        items: [bus],
+      };
+    } else {
+      const n = existing.items.length;
+      existing.lat = (existing.lat * n + bus.estimatedBusLat) / (n + 1);
+      existing.lng = (existing.lng * n + bus.estimatedBusLng) / (n + 1);
+      existing.items.push(bus);
+    }
+  }
+
+  return Object.values(buckets);
 }
 
 function decodePolyline(encoded: string): Array<{ lat: number; lng: number }> {
@@ -276,16 +321,23 @@ export function GoogleTransitMap({
   estimatedBusPosition = null,
   onMapClick,
   onStopSelect,
+  onBusSelect,
+  onRadiusChange,
   onLocateMe,
   heightClass = "h-64 sm:h-96",
 }: GoogleTransitMapProps) {
   const [activeStopPopup, setActiveStopPopup] = useState<NearbyStopSummary | null>(
     null
   );
+  const [activeBusCluster, setActiveBusCluster] = useState<BusMarkerCluster | null>(
+    null
+  );
   const coordRouteStops = [
     ...routeStops,
     ...secondaryRouteStops,
   ].filter((s) => s.stop.lat != null && s.stop.lng != null);
+  const showingFocusedRoute = coordRouteStops.length > 0;
+  const busClusters = showingFocusedRoute ? [] : clusterNearbyBuses(nearbyBuses);
 
   return (
     <div
@@ -298,6 +350,7 @@ export function GoogleTransitMap({
           defaultCenter={{ lat: centerLat, lng: centerLng }}
           defaultZoom={13}
           gestureHandling="greedy"
+          clickableIcons={false}
           disableDefaultUI={false}
           internalUsageAttributionIds={["gmp_git_agentskills_v1"]}
           onClick={(e) => {
@@ -323,32 +376,35 @@ export function GoogleTransitMap({
             <div className="h-4 w-4 rounded-full bg-blue-600 border-[3px] border-white shadow-md ring-4 ring-blue-500/25" />
           </AdvancedMarker>
 
-          {/* Nearby stops */}
-          {nearbyStops.map((item) => {
-            if (item.stop.lat == null || item.stop.lng == null) return null;
-            const isSelected = item.stop.stopId === selectedStopId;
-            return (
-              <AdvancedMarker
-                key={item.stop.stopId}
-                position={{ lat: item.stop.lat, lng: item.stop.lng }}
-                title={item.stop.name}
-                onClick={() => {
-                  setActiveStopPopup(item);
-                  onStopSelect?.(item.stop.stopId);
-                }}
-              >
-                <div
-                  className={`rounded-full border-2 border-white shadow-sm ${
-                    isSelected
-                      ? "h-4 w-4 bg-blue-600"
-                      : "h-3 w-3 bg-slate-800"
-                  }`}
-                />
-              </AdvancedMarker>
-            );
-          })}
+          {/* Nearby stops (hidden when focused on a selected route) */}
+          {!showingFocusedRoute &&
+            nearbyStops.map((item) => {
+              if (item.stop.lat == null || item.stop.lng == null) return null;
+              const isSelected = item.stop.stopId === selectedStopId;
+              return (
+                <AdvancedMarker
+                  key={item.stop.stopId}
+                  position={{ lat: item.stop.lat, lng: item.stop.lng }}
+                  title={item.stop.name}
+                  onClick={() => {
+                    setActiveBusCluster(null);
+                    setActiveStopPopup(item);
+                    onStopSelect?.(item.stop.stopId);
+                  }}
+                >
+                  <div
+                    className={`rounded-full border-2 border-white shadow-sm ${
+                      isSelected
+                        ? "h-4 w-4 bg-blue-600"
+                        : "h-3 w-3 bg-slate-800"
+                    }`}
+                  />
+                </AdvancedMarker>
+              );
+            })}
 
-          {activeStopPopup &&
+          {!showingFocusedRoute &&
+            activeStopPopup &&
             activeStopPopup.stop.lat != null &&
             activeStopPopup.stop.lng != null && (
               <InfoWindow
@@ -367,25 +423,70 @@ export function GoogleTransitMap({
               </InfoWindow>
             )}
 
-          {/* Nearby estimated buses */}
-          {nearbyBuses.map((bus) => {
-            if (bus.estimatedBusLat == null || bus.estimatedBusLng == null)
-              return null;
+          {/* Clustered nearby estimated buses (hidden when focused on a route) */}
+          {busClusters.map((cluster) => {
+            if (cluster.items.length === 1) {
+              const bus = cluster.items[0];
+              return (
+                <AdvancedMarker
+                  key={cluster.id}
+                  position={{ lat: cluster.lat, lng: cluster.lng }}
+                  title={`Bus ${bus.routeCode}`}
+                  onClick={() =>
+                    onBusSelect?.(bus.tripId, bus.nearestStop.stopId)
+                  }
+                >
+                  <div className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md hover:bg-blue-700 cursor-pointer">
+                    {bus.routeCode}
+                  </div>
+                </AdvancedMarker>
+              );
+            }
             return (
               <AdvancedMarker
-                key={`${bus.tripId}-${bus.nearestStop.stopId}`}
-                position={{
-                  lat: bus.estimatedBusLat,
-                  lng: bus.estimatedBusLng,
+                key={cluster.id}
+                position={{ lat: cluster.lat, lng: cluster.lng }}
+                title={`${cluster.items.length} buses near here`}
+                onClick={() => {
+                  setActiveStopPopup(null);
+                  setActiveBusCluster(cluster);
                 }}
-                title={`Bus ${bus.routeCode}`}
               >
-                <div className="rounded-full bg-blue-700 px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md">
-                  {bus.routeCode}
+                <div className="rounded-full bg-blue-700 px-2.5 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md cursor-pointer">
+                  {cluster.items.length} buses
                 </div>
               </AdvancedMarker>
             );
           })}
+
+          {!showingFocusedRoute && activeBusCluster && (
+            <InfoWindow
+              position={{ lat: activeBusCluster.lat, lng: activeBusCluster.lng }}
+              onCloseClick={() => setActiveBusCluster(null)}
+            >
+              <div className="min-w-[160px] max-w-[220px] space-y-1 text-xs text-slate-900">
+                <div className="font-bold text-slate-700">
+                  {activeBusCluster.items.length} buses near this stop
+                </div>
+                {activeBusCluster.items.slice(0, 6).map((b) => (
+                  <button
+                    key={`${b.tripId}-${b.nearestStop.stopId}`}
+                    type="button"
+                    onClick={() => {
+                      setActiveBusCluster(null);
+                      onBusSelect?.(b.tripId, b.nearestStop.stopId);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left hover:bg-blue-50 cursor-pointer"
+                  >
+                    <span className="font-extrabold text-blue-700">{b.routeCode}</span>
+                    <span className="truncate text-[11px] text-slate-600">
+                      {b.scheduledTimeAtStop}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </InfoWindow>
+          )}
 
           {/* Active route stops */}
           {coordRouteStops.map((s, idx) => {
@@ -429,9 +530,28 @@ export function GoogleTransitMap({
         </Map>
       </APIProvider>
 
-      <div className="pointer-events-none absolute bottom-7 left-3 z-10 rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
-        {showRadius ? `Within ${radiusKm} km` : "Route Map"}
-      </div>
+      {showRadius && onRadiusChange ? (
+        <div className="absolute bottom-7 left-3 z-10 flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 p-0.5 shadow-sm backdrop-blur">
+          {[2, 5, 10].map((km) => (
+            <button
+              key={km}
+              type="button"
+              onClick={() => onRadiusChange(km)}
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                radiusKm === km
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {km} km
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="pointer-events-none absolute bottom-7 left-3 z-10 rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
+          {showRadius ? `Within ${radiusKm} km` : "Route Map"}
+        </div>
+      )}
 
       {onLocateMe && (
         <button

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { LocateFixed } from "lucide-react";
 import type { NearbyBusItem, NearbyStopSummary, TripStopWithMeta } from "@/lib/types";
-import { GoogleTransitMap } from "./GoogleTransitMap";
+import { clusterNearbyBuses, GoogleTransitMap } from "./GoogleTransitMap";
 
 interface TransitMapProps {
   centerLat: number;
@@ -25,6 +25,8 @@ interface TransitMapProps {
   } | null;
   onMapClick?: (lat: number, lng: number) => void;
   onStopSelect?: (stopId: string) => void;
+  onBusSelect?: (tripId: string, stopId: string) => void;
+  onRadiusChange?: (radiusKm: number) => void;
   onLocateMe?: () => void;
   heightClass?: string;
 }
@@ -53,6 +55,8 @@ function LeafletTransitMap({
   estimatedBusPosition = null,
   onMapClick,
   onStopSelect,
+  onBusSelect,
+  onRadiusChange,
   onLocateMe,
   heightClass = "h-64 sm:h-96",
 }: TransitMapProps) {
@@ -62,8 +66,10 @@ function LeafletTransitMap({
 
   const onMapClickRef = useRef(onMapClick);
   const onStopSelectRef = useRef(onStopSelect);
+  const onBusSelectRef = useRef(onBusSelect);
   onMapClickRef.current = onMapClick;
   onStopSelectRef.current = onStopSelect;
+  onBusSelectRef.current = onBusSelect;
 
   useEffect(() => {
     let active = true;
@@ -143,53 +149,70 @@ function LeafletTransitMap({
         }).addTo(group);
       }
 
-      // 2. Nearby bus stops
-      for (const item of nearbyStops) {
-        if (item.stop.lat == null || item.stop.lng == null) continue;
-        const isSelected = item.stop.stopId === selectedStopId;
-        const stopIcon = L.divIcon({
-          className: "",
-          html: `<div style="width:${isSelected ? 18 : 12}px;height:${isSelected ? 18 : 12}px;border-radius:9999px;background:${isSelected ? "#2563eb" : "#1e293b"};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.35);"></div>`,
-          iconSize: [isSelected ? 18 : 12, isSelected ? 18 : 12],
-          iconAnchor: [isSelected ? 9 : 6, isSelected ? 9 : 6],
-        });
-        const marker = L.marker([item.stop.lat, item.stop.lng], { icon: stopIcon });
-        const routesHtml =
-          item.routeCodes.length > 0
-            ? `<div style="margin-top:4px;font-size:11px;color:#334155;">Buses: ${item.routeCodes.slice(0, 6).join(", ")}</div>`
-            : "";
-        marker.bindPopup(
-          `<div style="min-width:150px;"><strong>${item.stop.name}</strong><div style="font-size:11px;color:#475569;">${item.stop.district} · ${item.walkMinutes} min walk</div>${routesHtml}</div>`
-        );
-        marker.on("click", () => {
-          onStopSelectRef.current?.(item.stop.stopId);
-        });
-        marker.addTo(group);
-      }
-
-      // 3. Nearby estimated bus pins
-      for (const bus of nearbyBuses) {
-        if (bus.estimatedBusLat == null || bus.estimatedBusLng == null) continue;
-        const busIcon = L.divIcon({
-          className: "",
-          html: `<div style="background:#1d4ed8;color:#fff;font-weight:800;font-size:10px;padding:2px 7px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;">${bus.routeCode}</div>`,
-          iconSize: [44, 20],
-          iconAnchor: [22, 10],
-        });
-        L.marker([bus.estimatedBusLat, bus.estimatedBusLng], { icon: busIcon })
-          .bindPopup(
-            `<div><strong>Bus ${bus.routeCode}</strong> · ${bus.state}<br/><span style="font-size:11px;">${bus.headsign}</span></div>`
-          )
-          .addTo(group);
-      }
-
-      // 4. Active route polyline(s)
+      // Active route polyline(s)
       const coordStops = routeStops.filter(
         (s) => s.stop.lat != null && s.stop.lng != null
       );
       const coordSecondary = secondaryRouteStops.filter(
         (s) => s.stop.lat != null && s.stop.lng != null
       );
+      const showingFocusedRoute = coordStops.length > 0 || coordSecondary.length > 0;
+
+      // 2. Nearby bus stops & clustered buses (only when not focused on a selected route)
+      if (!showingFocusedRoute) {
+        for (const item of nearbyStops) {
+          if (item.stop.lat == null || item.stop.lng == null) continue;
+          const isSelected = item.stop.stopId === selectedStopId;
+          const stopIcon = L.divIcon({
+            className: "",
+            html: `<div style="width:${isSelected ? 18 : 12}px;height:${isSelected ? 18 : 12}px;border-radius:9999px;background:${isSelected ? "#2563eb" : "#1e293b"};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.35);"></div>`,
+            iconSize: [isSelected ? 18 : 12, isSelected ? 18 : 12],
+            iconAnchor: [isSelected ? 9 : 6, isSelected ? 9 : 6],
+          });
+          const marker = L.marker([item.stop.lat, item.stop.lng], { icon: stopIcon });
+          const routesHtml =
+            item.routeCodes.length > 0
+              ? `<div style="margin-top:4px;font-size:11px;color:#334155;">Buses: ${item.routeCodes.slice(0, 6).join(", ")}</div>`
+              : "";
+          marker.bindPopup(
+            `<div style="min-width:150px;"><strong>${item.stop.name}</strong><div style="font-size:11px;color:#475569;">${item.stop.district} · ${item.walkMinutes} min walk</div>${routesHtml}</div>`
+          );
+          marker.on("click", () => {
+            onStopSelectRef.current?.(item.stop.stopId);
+          });
+          marker.addTo(group);
+        }
+
+        for (const cluster of clusterNearbyBuses(nearbyBuses)) {
+          if (cluster.items.length === 1) {
+            const bus = cluster.items[0];
+            const busIcon = L.divIcon({
+              className: "",
+              html: `<div style="background:#0f172a;color:#fff;font-weight:800;font-size:10px;padding:2px 7px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;">${bus.routeCode}</div>`,
+              iconSize: [44, 20],
+              iconAnchor: [22, 10],
+            });
+            const m = L.marker([cluster.lat, cluster.lng], { icon: busIcon });
+            m.on("click", () => onBusSelectRef.current?.(bus.tripId, bus.nearestStop.stopId));
+            m.addTo(group);
+          } else {
+            const cIcon = L.divIcon({
+              className: "",
+              html: `<div style="background:#1d4ed8;color:#fff;font-weight:800;font-size:10px;padding:2px 8px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;">${cluster.items.length} buses</div>`,
+              iconSize: [58, 22],
+              iconAnchor: [29, 11],
+            });
+            const lines = cluster.items
+              .slice(0, 5)
+              .map((b) => `<div style="font-size:11px;"><strong>${b.routeCode}</strong> · ${b.scheduledTimeAtStop}</div>`)
+              .join("");
+            L.marker([cluster.lat, cluster.lng], { icon: cIcon })
+              .bindPopup(`<div style="min-width:130px;">${lines}</div>`)
+              .addTo(group);
+          }
+        }
+      }
+
       const allBoundsPts: [number, number][] = [];
 
       if (coordStops.length >= 2) {
@@ -289,9 +312,28 @@ function LeafletTransitMap({
       className={`relative w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-xs ${heightClass}`}
     >
       <div ref={containerRef} className="h-full w-full" />
-      <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
-        {showRadius ? `Within ${radiusKm} km` : "Route Map"}
-      </div>
+      {showRadius && onRadiusChange ? (
+        <div className="absolute bottom-3 left-3 z-[400] flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 p-0.5 shadow-sm backdrop-blur">
+          {[2, 5, 10].map((km) => (
+            <button
+              key={km}
+              type="button"
+              onClick={() => onRadiusChange(km)}
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                radiusKm === km
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {km} km
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
+          {showRadius ? `Within ${radiusKm} km` : "Route Map"}
+        </div>
+      )}
       {onLocateMe && (
         <button
           type="button"
