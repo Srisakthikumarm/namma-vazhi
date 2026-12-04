@@ -27,11 +27,14 @@ export default function RootLayout({
         className="min-h-screen bg-slate-50 text-slate-900 antialiased"
       >
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-2.5">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-3 py-2 sm:px-4">
             <HeaderBrandLink />
 
             <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+              <span
+                title="Timings and bus positions are calculated from verified Tamil Nadu schedules"
+                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700"
+              >
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 Live Schedule Guide
               </span>
@@ -39,7 +42,7 @@ export default function RootLayout({
           </div>
         </header>
 
-        <main className="mx-auto max-w-7xl px-3 py-3 sm:px-5 sm:py-4">{children}</main>
+        <main className="mx-auto max-w-7xl px-3 py-2.5 sm:px-5 sm:py-4">{children}</main>
         <Analytics />
       </body>
     </html>

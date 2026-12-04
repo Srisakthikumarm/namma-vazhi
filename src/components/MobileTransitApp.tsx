@@ -8,10 +8,12 @@ import {
   ArrowRight,
   ArrowUpDown,
   Bus,
+  Calendar,
   ChevronDown,
   Clock,
+  ExternalLink,
   Footprints,
-  Info,
+  History,
   Loader2,
   LocateFixed,
   MapPin,
@@ -204,6 +206,16 @@ function classifyAndFilterMatches(
   return { items, hiddenPastCount, upcomingFirst };
 }
 
+interface RecentSearchItem {
+  origin: string;
+  originStopId?: string;
+  dest: string;
+  destStopId?: string;
+  district: string;
+}
+
+const RECENT_SEARCHES_KEY = "nv_recent_searches_v1";
+
 interface MobileTransitAppProps {
   defaultDate: string;
   defaultTime: string;
@@ -214,7 +226,7 @@ export function MobileTransitApp({
   defaultTime,
 }: MobileTransitAppProps) {
   const router = useRouter();
-  const [showStartNote, setShowStartNote] = useState(true);
+  const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>([]);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportPrefill, setReportPrefill] = useState<{
     category: BusReportCategory;
@@ -233,6 +245,35 @@ export function MobileTransitApp({
   });
   const footerTapRef = useRef(0);
   const footerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setRecentSearches(parsed.slice(0, 3));
+      }
+    } catch {
+      // Ignore storage errors in private browsing
+    }
+  }, []);
+
+  const saveRecentSearch = useCallback((item: RecentSearchItem) => {
+    if (!item.origin.trim() || !item.dest.trim()) return;
+    setRecentSearches((prev) => {
+      const key = `${item.origin.toLowerCase()}::${item.dest.toLowerCase()}`;
+      const next = [
+        item,
+        ...prev.filter((x) => `${x.origin.toLowerCase()}::${x.dest.toLowerCase()}` !== key),
+      ].slice(0, 3);
+      try {
+        window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota errors
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -638,6 +679,15 @@ export function MobileTransitApp({
         if (!res.ok) throw new Error("Bus search failed.");
         const data: RouteSearchResponse = await res.json();
         setSearchResult(data);
+        if (data.status === "success" && (data.matches.length > 0 || (data.transferMatches?.length ?? 0) > 0)) {
+          saveRecentSearch({
+            origin: data.originResolved ? formatStopWithDistrict(data.originResolved) : oq,
+            originStopId: data.originResolved?.stopId ?? oid,
+            dest: data.destinationResolved ? formatStopWithDistrict(data.destinationResolved) : dq,
+            destStopId: data.destinationResolved?.stopId ?? did,
+            district: selectedDistrict,
+          });
+        }
 
         // Fetch Google Transit fallback ONLY if no direct OR transfer bus matched
         if (
@@ -719,6 +769,7 @@ export function MobileTransitApp({
       customTime,
       getEffectiveRefIso,
       loadTripDetail,
+      saveRecentSearch,
     ]
   );
 
@@ -759,6 +810,20 @@ export function MobileTransitApp({
     setTripDetail(null);
     setGoogleTransitRoutes([]);
   };
+
+  const uniqueNearbyStops = useMemo(() => {
+    const list = nearbyData?.nearbyStops ?? [];
+    const seen = new Set<string>();
+    const out: typeof list = [];
+    for (const s of list) {
+      const key = s.stop.name.trim().toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(s);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [nearbyData]);
 
   const filteredNearbyBuses = useMemo(() => {
     const list = nearbyData?.nearbyBuses ?? [];
@@ -885,33 +950,13 @@ export function MobileTransitApp({
   }, [tripDetail]);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5 sm:space-y-3">
       <StartupSplash />
 
-      {/* Start-only subtle notice */}
-      {showStartNote && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/80 px-3.5 py-2 text-xs text-blue-900">
-          <div className="flex items-center gap-2">
-            <Info className="h-4 w-4 shrink-0 text-blue-600" />
-            <span>
-              Timings and bus positions are calculated from verified Tamil Nadu schedules.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowStartNote(false)}
-            aria-label="Dismiss notice"
-            className="rounded-lg p-1 text-blue-700 hover:bg-blue-100 cursor-pointer"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Unified Google Maps / Chennai One Split Workspace */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
+      {/* Unified Google Maps / Split Workspace */}
+      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 items-start">
         {/* MAP FIRST ON MOBILE, STICKY RIGHT ON DESKTOP */}
-        <div className="order-1 lg:order-2 lg:col-span-7 lg:sticky lg:top-[72px]">
+        <div className="order-1 lg:order-2 lg:col-span-7 lg:sticky lg:top-[64px]">
           <TransitMap
             centerLat={userLat}
             centerLng={userLng}
@@ -955,100 +1000,114 @@ export function MobileTransitApp({
               void fetchNearby(userLat, userLng, stopId, false);
             }}
             onLocateMe={requestGpsLocation}
-            heightClass="h-60 sm:h-72 lg:h-[calc(100vh-120px)]"
+            heightClass="h-48 sm:h-68 lg:h-[calc(100vh-104px)]"
           />
         </div>
 
         {/* LEFT RAIL / MOBILE INTERACTION SHEET */}
         <div className="order-2 lg:order-1 lg:col-span-5 space-y-3">
           {/* Unified From -> To / Bus No. Search Card */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => requestGpsLocation()}
-                  disabled={locatingGps}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
-                >
-                  {locatingGps ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <LocateFixed className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span>Near Me</span>
-                </button>
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-sm space-y-2.5">
+            {/* Row 1: Location Context (Near Me + District) */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => requestGpsLocation()}
+                disabled={locatingGps}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-blue-600 px-3 text-xs font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+              >
+                {locatingGps ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                ) : (
+                  <LocateFixed className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>Near Me</span>
+              </button>
 
-                <select
-                  aria-label="Select Tamil Nadu District"
-                  value={selectedDistrict}
-                  onChange={(e) => {
-                    const found = ALL_TN_DISTRICTS.find(
-                      (h) => h.district === e.target.value
-                    );
-                    if (found) handleSelectDistrict(found);
-                  }}
-                  className="min-w-0 max-w-[140px] sm:max-w-[175px] truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none"
-                >
-                  {ALL_TN_DISTRICTS.map((h) => (
-                    <option key={h.district} value={h.district}>
-                      {h.label}
-                    </option>
-                  ))}
-                  {!ALL_TN_DISTRICTS.some((h) => h.district === selectedDistrict) && (
-                    <option value={selectedDistrict}>{selectedDistrict}</option>
-                  )}
-                </select>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1.5">
-                <input
-                  type="date"
-                  value={travelDate}
-                  onChange={(e) => setTravelDate(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-medium text-slate-700"
-                />
-                <button
-                  type="button"
-                  onClick={() => setUseCustomTime((v) => !v)}
-                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
-                    useCustomTime
-                      ? "border-blue-500 bg-blue-50 text-blue-700"
-                      : "border-slate-200 bg-slate-50 text-slate-600"
-                  }`}
-                >
-                  <Clock className="h-3 w-3 shrink-0" />
-                  <span>{useCustomTime ? customTime : "Now"}</span>
-                </button>
-              </div>
+              <select
+                aria-label="Select Tamil Nadu District"
+                value={selectedDistrict}
+                onChange={(e) => {
+                  const found = ALL_TN_DISTRICTS.find(
+                    (h) => h.district === e.target.value
+                  );
+                  if (found) handleSelectDistrict(found);
+                }}
+                className="h-9 min-w-0 flex-1 truncate rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+              >
+                {ALL_TN_DISTRICTS.map((h) => (
+                  <option key={h.district} value={h.district}>
+                    {h.label}
+                  </option>
+                ))}
+                {!ALL_TN_DISTRICTS.some((h) => h.district === selectedDistrict) && (
+                  <option value={selectedDistrict}>{selectedDistrict}</option>
+                )}
+              </select>
             </div>
 
-            {useCustomTime && (
-              <div className="mb-2.5 flex items-center justify-end gap-2">
-                <span className="text-[11px] text-slate-500">Time:</span>
+            {/* Row 2: Symmetric Travel Date & Departure Time Controls */}
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 focus-within:border-blue-500 focus-within:bg-white">
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                 <input
-                  type="time"
-                  value={customTime}
-                  onChange={(e) => setCustomTime(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-mono"
+                  type="date"
+                  aria-label="Travel date"
+                  value={travelDate}
+                  onChange={(e) => setTravelDate(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
                 />
-              </div>
-            )}
+              </label>
+
+              {useCustomTime ? (
+                <div className="flex h-9 items-center justify-between gap-1 rounded-xl border border-blue-500 bg-blue-50/70 px-2.5">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                  <input
+                    type="time"
+                    aria-label="Custom departure time"
+                    value={customTime}
+                    onChange={(e) => setCustomTime(e.target.value)}
+                    className="w-full min-w-0 bg-transparent font-mono text-xs font-bold text-blue-900 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setUseCustomTime(false)}
+                    aria-label="Reset to current time"
+                    className="rounded-md px-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                  >
+                    Now
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setUseCustomTime(true)}
+                  className="flex h-9 items-center justify-between gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-100/70 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span>Depart: Now</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-blue-600">Edit</span>
+                </button>
+              )}
+            </div>
 
             {locationNotice && (
-              <p className="mb-2 text-[11px] text-slate-500">{locationNotice}</p>
+              <p className="text-[11px] font-medium text-slate-500">{locationNotice}</p>
             )}
 
+            {/* Connected From -> To Route Stack */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void runTripSearch();
               }}
-              className="space-y-2"
+              className="space-y-2.5"
             >
-              {/* FROM */}
-              <div className="relative">
-                <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 focus-within:border-blue-500 focus-within:bg-white">
+              <div className="relative rounded-2xl border border-slate-200 bg-slate-50/70">
+                {/* FROM */}
+                <div className="relative flex items-center px-3 py-2.5 pr-11 focus-within:rounded-t-2xl focus-within:bg-white">
                   <span className="mr-2.5 h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500 ring-4 ring-emerald-100" />
                   <input
                     type="text"
@@ -1062,10 +1121,10 @@ export function MobileTransitApp({
                     }}
                     placeholder={
                       selectedDistrict === "All Districts"
-                        ? "From: Use Live Location or pick bus stand/stop"
-                        : `From: Use Live Location or pick stop in ${selectedDistrict}`
+                        ? "From: Live GPS or starting stop"
+                        : `From: Stop in ${selectedDistrict} or GPS`
                     }
-                    className="w-full bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                    className="w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
                   />
                   {fromQuery && (
                     <button
@@ -1081,115 +1140,118 @@ export function MobileTransitApp({
                       <X className="h-3.5 w-3.5" />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    title="Swap From and To"
-                    onClick={() => {
-                      const cleanFrom = fromQuery.replace(/^My Live Location\s*·\s*/i, "");
-                      setFromQuery(toQuery);
-                      setToQuery(cleanFrom);
-                      setFromStopId(toStopId);
-                      setToStopId(fromStopId);
-                      setUsingLiveLocation(false);
-                      if (toQuery.trim()) {
-                        const parts = toQuery.split("·").map((s) => s.trim());
-                        const swappedDist = parts.length > 1 ? parts[1] : "All Districts";
-                        setSelectedDistrict(swappedDist);
-                      }
-                    }}
-                    className="ml-1 rounded-lg p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer"
-                  >
-                    <ArrowUpDown className="h-4 w-4" />
-                  </button>
-                </div>
 
-                {fromFocused && (
-                  <ul className="absolute z-30 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
-                    <li className="border-b border-slate-100">
-                      <button
-                        type="button"
-                        onMouseDown={() => {
-                          setFromFocused(false);
-                          requestGpsLocation((lat, lng, ns) => {
-                            if (toQuery.trim() || toStopId) {
-                              void runTripSearch({
-                                origin: ns?.name ?? "",
-                                oId: ns?.stopId,
-                                dest: toQuery,
-                                dId: toStopId,
-                                live: true,
-                                lat,
-                                lng,
-                              });
-                            }
-                          });
-                        }}
-                        className="flex w-full items-center justify-between bg-blue-50/70 px-3 py-2.5 text-left text-xs hover:bg-blue-100/80 cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-                            <LocateFixed className="h-3.5 w-3.5" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="font-bold text-blue-900">
-                              Use My Live Location (GPS)
-                            </div>
-                            <div className="truncate text-[11px] text-blue-700">
-                              Find nearest walkable bus stop or bus stand &amp; guide you
-                            </div>
-                          </div>
-                        </div>
-                        <span className="ml-2 shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                          GPS
-                        </span>
-                      </button>
-                    </li>
-                    {fromSuggestions.map((s) => (
-                      <li key={s.stopId}>
+                  {fromFocused && (
+                    <ul className="absolute left-0 top-full z-30 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+                      <li className="border-b border-slate-100">
                         <button
                           type="button"
                           onMouseDown={() => {
-                            setFromQuery(formatStopWithDistrict(s));
-                            setFromStopId(s.stopId);
-                            setUsingLiveLocation(false);
                             setFromFocused(false);
-                            if (s.lat != null && s.lng != null) {
-                              setUserLat(s.lat);
-                              setUserLng(s.lng);
-                              if (s.district) setSelectedDistrict(s.district);
-                              void fetchNearby(s.lat, s.lng, s.stopId, false);
-                            }
+                            requestGpsLocation((lat, lng, ns) => {
+                              if (toQuery.trim() || toStopId) {
+                                void runTripSearch({
+                                  origin: ns?.name ?? "",
+                                  oId: ns?.stopId,
+                                  dest: toQuery,
+                                  dId: toStopId,
+                                  live: true,
+                                  lat,
+                                  lng,
+                                });
+                              }
+                            });
                           }}
-                          className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-blue-50 cursor-pointer"
+                          className="flex w-full items-center justify-between bg-blue-50/70 px-3 py-2.5 text-left text-xs hover:bg-blue-100/80 cursor-pointer"
                         >
-                          <div className="min-w-0">
-                            <div className="truncate font-semibold text-slate-900">
-                              {s.name}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {/bus stand|bus station|terminus|terminal|hub|cmbt|kcbt/i.test(
-                                `${s.name} ${s.landmark ?? ""}`
-                              )
-                                ? "Bus Stand · "
-                                : "Bus Stop · "}
-                              {s.town !== s.district && s.town !== s.name ? `${s.town} · ` : ""}
-                              {s.district} Dist.
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
+                              <LocateFixed className="h-3.5 w-3.5" />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-bold text-blue-900">
+                                Use My Live Location (GPS)
+                              </div>
+                              <div className="truncate text-[11px] text-blue-700">
+                                Auto-pick nearest stop &amp; guide you
+                              </div>
                             </div>
                           </div>
-                          <span className="ml-2 shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                            {s.district}
+                          <span className="ml-2 shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                            GPS
                           </span>
                         </button>
                       </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                      {fromSuggestions.map((s) => (
+                        <li key={s.stopId}>
+                          <button
+                            type="button"
+                            onMouseDown={() => {
+                              setFromQuery(formatStopWithDistrict(s));
+                              setFromStopId(s.stopId);
+                              setUsingLiveLocation(false);
+                              setFromFocused(false);
+                              if (s.lat != null && s.lng != null) {
+                                setUserLat(s.lat);
+                                setUserLng(s.lng);
+                                if (s.district) setSelectedDistrict(s.district);
+                                void fetchNearby(s.lat, s.lng, s.stopId, false);
+                              }
+                            }}
+                            className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-blue-50 cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold text-slate-900">
+                                {s.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {/bus stand|bus station|terminus|terminal|hub|cmbt|kcbt/i.test(
+                                  `${s.name} ${s.landmark ?? ""}`
+                                )
+                                  ? "Bus Stand · "
+                                  : "Bus Stop · "}
+                                {s.town !== s.district && s.town !== s.name ? `${s.town} · ` : ""}
+                                {s.district} Dist.
+                              </div>
+                            </div>
+                            <span className="ml-2 shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {s.district}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
 
-              {/* TO (Destination OR Bus Number) */}
-              <div className="relative flex gap-2">
-                <div className="flex flex-1 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 focus-within:border-blue-500 focus-within:bg-white">
-                  <MapPin className="mr-2 h-4 w-4 shrink-0 text-rose-500" />
+                <div className="mx-3 border-t border-slate-200/80" />
+
+                {/* Floating Swap Button centered cleanly on divider */}
+                <button
+                  type="button"
+                  title="Swap From and To"
+                  aria-label="Swap From and To"
+                  onClick={() => {
+                    const cleanFrom = fromQuery.replace(/^My Live Location\s*·\s*/i, "");
+                    setFromQuery(toQuery);
+                    setToQuery(cleanFrom);
+                    setFromStopId(toStopId);
+                    setToStopId(fromStopId);
+                    setUsingLiveLocation(false);
+                    if (toQuery.trim()) {
+                      const parts = toQuery.split("·").map((s) => s.trim());
+                      const swappedDist = parts.length > 1 ? parts[1] : "All Districts";
+                      setSelectedDistrict(swappedDist);
+                    }
+                  }}
+                  className="absolute right-2.5 top-1/2 z-20 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-xs hover:border-blue-400 hover:text-blue-600 cursor-pointer"
+                >
+                  <ArrowUpDown className="h-3.5 w-3.5" />
+                </button>
+
+                {/* TO (Destination OR Bus Number) */}
+                <div className="relative flex items-center px-3 py-2.5 pr-11 focus-within:rounded-b-2xl focus-within:bg-white">
+                  <MapPin className="mr-2.5 h-4 w-4 shrink-0 text-rose-500" />
                   <input
                     type="text"
                     value={toQuery}
@@ -1205,10 +1267,10 @@ export function MobileTransitApp({
                     }}
                     placeholder={
                       !fromQuery.trim() && !fromStopId
-                        ? "To: Any bus stand, bus stop, town or Bus No."
-                        : "To: Any bus stand, bus stop or town"
+                        ? "To: Stop, town or Bus No."
+                        : "To: Destination stop or town"
                     }
-                    className="w-full bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                    className="w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
                   />
                   {toQuery && (
                     <button
@@ -1220,101 +1282,134 @@ export function MobileTransitApp({
                       <X className="h-3.5 w-3.5" />
                     </button>
                   )}
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={searchingTrips || (!toQuery.trim() && !toStopId)}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-blue-600 px-3.5 sm:px-4 text-sm font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-45 cursor-pointer"
-                >
-                  {searchingTrips ? (
-                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-                  ) : (
-                    <Search className="h-4 w-4 shrink-0" />
-                  )}
-                  <span>Go</span>
-                </button>
-
-                {/* Autocomplete: Bus Numbers shown ONLY when From is at District default */}
-                {toFocused &&
-                  (toStopSuggestions.length > 0 ||
-                    (!fromQuery.trim() && !fromStopId && toRouteSuggestions.length > 0)) && (
-                    <div className="absolute left-0 top-12 z-30 max-h-72 w-full overflow-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
-                      {!fromQuery.trim() && !fromStopId && toRouteSuggestions.length > 0 && (
-                        <div className="border-b border-slate-100 pb-1">
-                          <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Bus Numbers
-                          </div>
-                          {toRouteSuggestions.map((r) => (
-                            <button
-                              key={r.routeId}
-                              type="button"
-                              onMouseDown={() => void openBusRouteById(r)}
-                              className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs hover:bg-blue-50 cursor-pointer"
-                            >
-                              <span
-                                className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold ${getOperatorBadgeClass(
-                                  r.operator
-                                )}`}
+                  {/* Autocomplete: Bus Numbers shown ONLY when From is at District default */}
+                  {toFocused &&
+                    (toStopSuggestions.length > 0 ||
+                      (!fromQuery.trim() && !fromStopId && toRouteSuggestions.length > 0)) && (
+                      <div className="absolute left-0 top-full z-30 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+                        {!fromQuery.trim() && !fromStopId && toRouteSuggestions.length > 0 && (
+                          <div className="border-b border-slate-100 pb-1">
+                            <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Bus Numbers
+                            </div>
+                            {toRouteSuggestions.map((r) => (
+                              <button
+                                key={r.routeId}
+                                type="button"
+                                onMouseDown={() => void openBusRouteById(r)}
+                                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs hover:bg-blue-50 cursor-pointer"
                               >
-                                {r.routeCode}
-                              </span>
-                              <span className="truncate font-semibold text-slate-900">
-                                {r.name}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {toStopSuggestions.length > 0 && (
-                        <div>
-                          <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Bus Stands, Bus Stops &amp; Towns
+                                <span
+                                  className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold ${getOperatorBadgeClass(
+                                    r.operator
+                                  )}`}
+                                >
+                                  {r.routeCode}
+                                </span>
+                                <span className="truncate font-semibold text-slate-900">
+                                  {r.name}
+                                </span>
+                              </button>
+                            ))}
                           </div>
-                          {toStopSuggestions.map((s) => (
-                            <button
-                              key={s.stopId}
-                              type="button"
-                              onMouseDown={() => {
-                                const label = formatStopWithDistrict(s);
-                                setToQuery(label);
-                                setToStopId(s.stopId);
-                                setToFocused(false);
-                                void runTripSearch({
-                                  origin: fromQuery,
-                                  oId: fromStopId,
-                                  dest: label,
-                                  dId: s.stopId,
-                                });
-                              }}
-                              className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-blue-50 cursor-pointer"
-                            >
-                              <div className="min-w-0">
-                                <div className="truncate font-semibold text-slate-900">
-                                  {s.name}
+                        )}
+
+                        {toStopSuggestions.length > 0 && (
+                          <div>
+                            <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Bus Stands, Bus Stops &amp; Towns
+                            </div>
+                            {toStopSuggestions.map((s) => (
+                              <button
+                                key={s.stopId}
+                                type="button"
+                                onMouseDown={() => {
+                                  const label = formatStopWithDistrict(s);
+                                  setToQuery(label);
+                                  setToStopId(s.stopId);
+                                  setToFocused(false);
+                                  void runTripSearch({
+                                    origin: fromQuery,
+                                    oId: fromStopId,
+                                    dest: label,
+                                    dId: s.stopId,
+                                  });
+                                }}
+                                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-blue-50 cursor-pointer"
+                              >
+                                <div className="min-w-0">
+                                  <div className="truncate font-semibold text-slate-900">
+                                    {s.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {/bus stand|bus station|terminus|terminal|hub|cmbt|kcbt/i.test(
+                                      `${s.name} ${s.landmark ?? ""}`
+                                    )
+                                      ? "Bus Stand · "
+                                      : "Bus Stop · "}
+                                    {s.town !== s.district && s.town !== s.name ? `${s.town} · ` : ""}
+                                    {s.district} Dist.
+                                  </div>
                                 </div>
-                                <div className="text-[11px] text-slate-500">
-                                  {/bus stand|bus station|terminus|terminal|hub|cmbt|kcbt/i.test(
-                                    `${s.name} ${s.landmark ?? ""}`
-                                  )
-                                    ? "Bus Stand · "
-                                    : "Bus Stop · "}
-                                  {s.town !== s.district && s.town !== s.name ? `${s.town} · ` : ""}
-                                  {s.district} Dist.
-                                </div>
-                              </div>
-                              <span className="ml-2 shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                                {s.district}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                                <span className="ml-2 shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                  {s.district}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                </div>
               </div>
+
+              <button
+                type="submit"
+                disabled={searchingTrips || (!toQuery.trim() && !toStopId)}
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-45 cursor-pointer"
+              >
+                {searchingTrips ? (
+                  <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                ) : (
+                  <Search className="h-4 w-4 shrink-0" />
+                )}
+                <span>{searchingTrips ? "Finding Buses..." : "Find Buses"}</span>
+              </button>
             </form>
+
+            {/* Quick 1-Tap Recent Searches */}
+            {recentSearches.length > 0 && !searchResult && !selectedRouteInfo && !tripDetail && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5">
+                <History className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                {recentSearches.map((item, idx) => (
+                  <button
+                    key={`${item.origin}-${item.dest}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setFromQuery(item.origin);
+                      setFromStopId(item.originStopId);
+                      setToQuery(item.dest);
+                      setToStopId(item.destStopId);
+                      setUsingLiveLocation(false);
+                      if (item.district) setSelectedDistrict(item.district);
+                      void runTripSearch({
+                        origin: item.origin,
+                        oId: item.originStopId,
+                        dest: item.dest,
+                        dId: item.destStopId,
+                        live: false,
+                      });
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-400 hover:bg-blue-50 cursor-pointer"
+                  >
+                    <span>{item.origin.split("·")[0].trim()}</span>
+                    <ArrowRight className="h-2.5 w-2.5 text-slate-400" />
+                    <span>{item.dest.split("·")[0].trim()}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Search Error */}
@@ -1524,6 +1619,16 @@ export function MobileTransitApp({
                       m.destinationStop.scheduledArrival ??
                       m.destinationStop.scheduledDeparture ??
                       "—";
+                    const depMs =
+                      dep !== "—"
+                        ? parseServiceTimeMs(m.serviceDate, dep, m.originStop.dayOffset)
+                        : null;
+                    const minsUntil =
+                      !isPast &&
+                      depMs != null &&
+                      m.serviceDate === toLocalYmd(new Date(realNowMs))
+                        ? Math.round((depMs - realNowMs) / 60000)
+                        : null;
                     return (
                       <button
                         key={m.trip.tripId}
@@ -1544,13 +1649,13 @@ export function MobileTransitApp({
                               : "border-dashed border-slate-300 bg-slate-100/80 opacity-85 hover:opacity-100"
                             : selected
                               ? "border-blue-600 bg-blue-50/50 ring-2 ring-blue-100"
-                              : "border-slate-200 bg-white hover:border-slate-300"
+                              : "border-slate-200 bg-white hover:border-blue-300"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className={`rounded-lg px-2.5 py-0.5 text-xs font-extrabold ${
+                              className={`shrink-0 rounded-lg px-2.5 py-0.5 text-xs font-extrabold ${
                                 isPast
                                   ? "bg-slate-400 text-white"
                                   : getOperatorBadgeClass(m.route.operator)
@@ -1566,30 +1671,42 @@ export function MobileTransitApp({
                               {m.route.operator}
                             </span>
                           </div>
-                          {isPast ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                              <Clock className="h-2.5 w-2.5" />
-                              <span>Past · Departed</span>
-                            </span>
-                          ) : (
-                            <StatusBadge state={m.reliability.state} compact />
-                          )}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {minsUntil != null && minsUntil >= 0 && minsUntil <= 180 && (
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-extrabold tabular-nums text-emerald-800">
+                                {minsUntil <= 1 ? "Now" : `In ${minsUntil}m`}
+                              </span>
+                            )}
+                            {isPast ? (
+                              <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                Departed
+                              </span>
+                            ) : (
+                              <StatusBadge state={m.reliability.state} compact />
+                            )}
+                          </div>
                         </div>
-                        <div className="mt-2 flex items-center justify-between text-sm">
+
+                        <div className="mt-2.5 flex items-center justify-between gap-2">
                           <span
-                            className={`font-mono font-bold ${
-                              isPast ? "text-slate-500 line-through decoration-slate-400" : "text-slate-900"
+                            className={`font-mono text-base font-extrabold tabular-nums ${
+                              isPast
+                                ? "text-slate-500 line-through decoration-slate-400"
+                                : "text-slate-900"
                             }`}
                           >
                             {dep}
                           </span>
-                          <span className="text-[11px] font-medium text-slate-400">
-                            {m.stopCountBetween}{" "}
-                            {m.stopCountBetween === 1 ? "stop" : "stops"}
-                            {isPast ? " · Past" : ""}
-                          </span>
+                          <div className="flex flex-1 items-center gap-1.5 px-1">
+                            <span className="h-px flex-1 bg-slate-200" />
+                            <span className="shrink-0 text-[11px] font-semibold text-slate-500">
+                              {m.stopCountBetween}{" "}
+                              {m.stopCountBetween === 1 ? "stop" : "stops"}
+                            </span>
+                            <span className="h-px flex-1 bg-slate-200" />
+                          </div>
                           <span
-                            className={`font-mono font-bold ${
+                            className={`font-mono text-base font-extrabold tabular-nums ${
                               isPast ? "text-slate-500" : "text-slate-900"
                             }`}
                           >
@@ -1598,6 +1715,10 @@ export function MobileTransitApp({
                               ? ` +${m.destinationStop.dayOffset}d`
                               : ""}
                           </span>
+                        </div>
+
+                        <div className="mt-1 truncate text-[11px] text-slate-500">
+                          {m.originStop.stop.name} → {m.destinationStop.stop.name}
                         </div>
                       </button>
                     );
@@ -1820,22 +1941,24 @@ export function MobileTransitApp({
                 />
               </div>
 
-              {/* Nearby Stops Filter Pills */}
-              {nearbyData && nearbyData.nearbyStops.length > 0 && (
+              {/* Nearby Stops Filter Pills (Deduplicated & Crisp) */}
+              {uniqueNearbyStops.length > 0 && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {selectedStopFilter && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedStopFilter(null);
-                        void fetchNearby(userLat, userLng, null, false);
-                      }}
-                      className="shrink-0 rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                    >
-                      All stops
-                    </button>
-                  )}
-                  {nearbyData.nearbyStops.slice(0, 10).map((s) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStopFilter(null);
+                      void fetchNearby(userLat, userLng, null, false);
+                    }}
+                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                      !selectedStopFilter
+                        ? "bg-slate-900 text-white"
+                        : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    All stops
+                  </button>
+                  {uniqueNearbyStops.map((s) => (
                     <button
                       key={s.stop.stopId}
                       type="button"
@@ -1843,16 +1966,16 @@ export function MobileTransitApp({
                         setSelectedStopFilter(s.stop.stopId);
                         void fetchNearby(userLat, userLng, s.stop.stopId, false);
                       }}
-                      className={`shrink-0 rounded-xl border px-2.5 py-1 text-left transition-colors cursor-pointer ${
+                      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                         selectedStopFilter === s.stop.stopId
                           ? "border-blue-600 bg-blue-50 text-blue-900"
                           : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
                       }`}
                     >
-                      <div className="text-[11px] font-bold">{s.stop.name}</div>
-                      <div className="text-[10px] text-slate-500">
-                        {s.walkMinutes} min walk · {s.stop.district}
-                      </div>
+                      <span>{s.stop.name}</span>
+                      <span className="text-[10px] font-bold text-slate-400">
+                        {s.walkMinutes}m
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -1861,7 +1984,7 @@ export function MobileTransitApp({
               {loadingNearby && (
                 <div className="flex items-center justify-center py-8 text-xs text-slate-500">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin text-blue-600" />
-                  Finding local &amp; regional buses...
+                  Finding nearby buses...
                 </div>
               )}
 
@@ -1873,13 +1996,12 @@ export function MobileTransitApp({
 
               {!loadingNearby && nearbyData && filteredNearbyBuses.length === 0 && (
                 <div className="rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-600">
-                  No upcoming buses in the next 3 hours for this filter. Enter a
-                  destination above to view full-day schedules.
+                  No buses in the next 3 hrs. Search a destination above for full-day timings.
                 </div>
               )}
 
-              <div className="space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
-                {filteredNearbyBuses.map((bus) => {
+              <div className="space-y-2 max-h-[440px] overflow-y-auto pr-0.5">
+                {filteredNearbyBuses.map((bus, idx) => {
                   const todayStr = toLocalYmd(new Date(realNowMs));
                   const busMs = parseServiceTimeMs(
                     travelDate,
@@ -1895,6 +2017,7 @@ export function MobileTransitApp({
                     busMs != null
                       ? Math.max(0, Math.round((busMs - realNowMs) / 60000))
                       : bus.minutesUntilArrival;
+                  const isUpNext = idx === 0 && !isPastBus && !isFutureDate;
 
                   return (
                     <button
@@ -1906,13 +2029,16 @@ export function MobileTransitApp({
                       className={`w-full rounded-2xl border p-3 text-left transition-all cursor-pointer ${
                         isPastBus
                           ? "border-dashed border-slate-300 bg-slate-100/90 opacity-90 hover:border-slate-400 hover:opacity-100"
-                          : "border-slate-200 bg-white hover:border-blue-400 hover:shadow-sm"
+                          : isUpNext
+                            ? "border-emerald-300 bg-emerald-50/25 shadow-xs hover:border-emerald-400"
+                            : "border-slate-200 bg-white hover:border-blue-400 hover:shadow-xs"
                       }`}
                     >
+                      {/* Row 1: Bus No + Destination + Hero Countdown */}
                       <div className="flex items-center justify-between gap-2.5">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <span
-                            className={`inline-flex min-w-[48px] items-center justify-center rounded-xl px-2 py-1.5 text-xs font-extrabold shadow-xs ${
+                            className={`inline-flex min-w-[52px] shrink-0 items-center justify-center rounded-xl px-2 py-1 text-xs font-extrabold tracking-tight shadow-xs ${
                               isPastBus
                                 ? "bg-slate-400 text-white"
                                 : getOperatorBadgeClass(bus.operator)
@@ -1920,68 +2046,75 @@ export function MobileTransitApp({
                           >
                             {bus.routeCode}
                           </span>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div
-                              className={`truncate text-xs font-bold ${
+                              className={`truncate text-[13px] font-bold leading-snug ${
                                 isPastBus ? "text-slate-600" : "text-slate-900"
                               }`}
                             >
                               {bus.routeName || bus.headsign}
                             </div>
-                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
-                              <span
-                                className={`inline-flex items-center gap-0.5 font-semibold ${
-                                  isPastBus ? "text-slate-500" : "text-slate-700"
-                                }`}
-                              >
-                                <Footprints
-                                  className={`h-3 w-3 ${
-                                    isPastBus ? "text-slate-400" : "text-blue-600"
-                                  }`}
-                                />
-                                {bus.walkMinutes} min
-                              </span>
-                              <span>·</span>
-                              <span className="truncate">
-                                {bus.nearestStop.name} ({bus.nearestStop.district})
-                              </span>
-                            </div>
                           </div>
                         </div>
 
-                        <div className="text-right shrink-0">
+                        <div className="shrink-0 text-right">
                           {isPastBus ? (
-                            <div className="text-xs font-bold text-slate-500">
-                              Past
-                            </div>
-                          ) : isFutureDate ? (
-                            <div className="text-xs font-bold text-blue-700">
-                              Scheduled
-                            </div>
-                          ) : (
-                            <div className="text-sm font-extrabold text-emerald-700">
-                              {liveMins <= 0 ? "Now" : `${liveMins} min`}
-                            </div>
-                          )}
-                          <div className="mt-0.5 flex items-center justify-end gap-1">
-                            <span className="font-mono text-[10px] text-slate-500">
-                              {bus.scheduledTimeAtStop}
+                            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                              Departed
                             </span>
-                            {isPastBus ? (
-                              <span className="inline-flex items-center rounded-full border border-slate-300 bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                                Departed
-                              </span>
-                            ) : (
-                              <StatusBadge
-                                state={
-                                  isFutureDate && bus.state === "Estimated"
-                                    ? "Scheduled"
-                                    : bus.state
-                                }
-                                compact
-                              />
-                            )}
-                          </div>
+                          ) : isFutureDate ? (
+                            <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-extrabold text-sky-700">
+                              Scheduled
+                            </span>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums whitespace-nowrap ${
+                                liveMins <= 10
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-slate-100 text-slate-800"
+                              }`}
+                            >
+                              {isUpNext && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                              )}
+                              {liveMins <= 0 ? "Now" : `${liveMins} min`}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Row 2: Aligned Walk Time + Stop on Left, Exact Clock + State on Right */}
+                      <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5 text-[11px]">
+                        <div className="flex min-w-0 items-center gap-1.5 text-slate-600">
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold ${
+                              isPastBus ? "text-slate-500" : "text-blue-700"
+                            }`}
+                          >
+                            <Footprints className="h-3 w-3 shrink-0" />
+                            <span>{bus.walkMinutes}m walk</span>
+                          </span>
+                          <span className="text-slate-300">·</span>
+                          <span className="truncate font-medium text-slate-700">
+                            {bus.nearestStop.name}
+                          </span>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+                          <span className="font-mono text-[11px] font-bold text-slate-900">
+                            {bus.scheduledTimeAtStop}
+                          </span>
+                          {!isPastBus && (
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                                (isFutureDate ? "Scheduled" : bus.state) === "Estimated"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-sky-50 text-sky-700"
+                              }`}
+                            >
+                              {isFutureDate ? "Scheduled" : bus.state === "Estimated" ? "Est." : bus.state}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </button>
@@ -1991,16 +2124,11 @@ export function MobileTransitApp({
             </section>
           )}
 
-          {/* Commuter Feedback & New Bus Suggestion Strip */}
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5">
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-slate-900">
-                Missing bus, wrong number or timing?
-              </p>
-              <p className="text-[11px] text-slate-600">
-                Report an issue or suggest a new town / rural bus for review.
-              </p>
-            </div>
+          {/* Commuter Feedback Strip (Compact) */}
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5">
+            <p className="min-w-0 text-xs font-bold text-slate-900">
+              Missing bus or wrong time?
+            </p>
             <button
               type="button"
               onClick={() =>
@@ -2010,7 +2138,7 @@ export function MobileTransitApp({
                   destinationName: toQuery.split("·")[0]?.trim() || "",
                 })
               }
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700 cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-amber-700 cursor-pointer"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
               <span>Report / Add Bus</span>
@@ -2240,6 +2368,49 @@ function VisualTripSheet({
             </span>
           </div>
         )}
+
+        {/* Highlighted Boarding Summary + 1-Tap Walking Directions */}
+        {(() => {
+          const boardStopObj =
+            detail.stops.find((s) => s.stopId === boardingStopId) ?? detail.stops[0];
+          const destStopObj =
+            detail.stops.find((s) => s.stopId === destinationStopId) ??
+            detail.stops[detail.stops.length - 1];
+          if (!boardStopObj) return null;
+          const boardTime =
+            detail.boardingArrival?.scheduledTime ??
+            boardStopObj.scheduledDeparture ??
+            boardStopObj.scheduledArrival ??
+            detail.trip.departureTime;
+          const hasCoords =
+            boardStopObj.stop.lat != null && boardStopObj.stop.lng != null;
+          return (
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-blue-950 truncate">
+                  Board: {boardStopObj.stop.name} ·{" "}
+                  <span className="font-mono text-blue-700">{boardTime}</span>
+                </div>
+                {destStopObj && destStopObj.stopId !== boardStopObj.stopId && (
+                  <div className="text-[10px] font-medium text-blue-800/80 truncate">
+                    To: {destStopObj.stop.name}
+                  </div>
+                )}
+              </div>
+              {hasCoords && (
+                <a
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${boardStopObj.stop.lat},${boardStopObj.stop.lng}&travelmode=walking`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700 border border-blue-200 shadow-xs hover:bg-blue-50"
+                >
+                  <span>Directions</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+          );
+        })()}
 
         {detail.progress.percentComplete !== null && (
           <div className="mt-3">

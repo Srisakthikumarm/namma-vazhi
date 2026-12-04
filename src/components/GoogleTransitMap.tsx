@@ -429,8 +429,8 @@ export function GoogleTransitMap({
         </Map>
       </APIProvider>
 
-      <div className="pointer-events-none absolute top-3 right-3 z-10 rounded-full bg-white/95 px-3 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
-        {showRadius ? `Within ${radiusKm} km` : "Google Maps"}
+      <div className="pointer-events-none absolute bottom-7 left-3 z-10 rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
+        {showRadius ? `Within ${radiusKm} km` : "Route Map"}
       </div>
 
       {onLocateMe && (

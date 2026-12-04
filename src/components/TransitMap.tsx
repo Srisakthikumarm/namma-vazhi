@@ -289,7 +289,7 @@ function LeafletTransitMap({
       className={`relative w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-xs ${heightClass}`}
     >
       <div ref={containerRef} className="h-full w-full" />
-      <div className="pointer-events-none absolute top-3 right-3 z-[400] rounded-full bg-white/95 px-3 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
+      <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
         {showRadius ? `Within ${radiusKm} km` : "Route Map"}
       </div>
       {onLocateMe && (
