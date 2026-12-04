@@ -40,7 +40,7 @@ import type {
   TripDetailResponse,
   TripStopWithMeta,
 } from "@/lib/types";
-import { toTamilPlaceText } from "@/lib/tamil-translit";
+import { fromTamilGlossaryText, toTamilPlaceText } from "@/lib/tamil-translit";
 import { ReportBusModal } from "./ReportBusModal";
 import { StartupSplash } from "./StartupSplash";
 import { StatusBadge } from "./StatusBadge";
@@ -153,7 +153,9 @@ function toReadableStopName(raw: string): string {
 
 function displayPlace(raw: string, lang: "en" | "ta"): string {
   const readable = toReadableStopName(raw);
-  return lang === "ta" ? toTamilPlaceText(readable) : readable;
+  return lang === "ta"
+    ? toTamilPlaceText(readable)
+    : fromTamilGlossaryText(readable);
 }
 
 function parseRouteDirection(
@@ -2960,8 +2962,12 @@ function VisualTripSheet({
   const destIdx = rawDestIdx >= 0 ? rawDestIdx : detail.stops.length - 1;
 
   const dir = parseRouteDirection(detail.route.name, detail.trip.headsign, lang);
+  const dirEn = parseRouteDirection(detail.route.name, detail.trip.headsign, "en");
   const boardStopObj = detail.stops[boardIdx] ?? detail.stops[0];
   const destStopObj = detail.stops[destIdx] ?? detail.stops[detail.stops.length - 1];
+  const rawDestTitle = destStopObj
+    ? toReadableStopName(destStopObj.stop.name)
+    : dirEn.destination;
   const destTitle = destStopObj
     ? displayPlace(destStopObj.stop.name, lang)
     : dir.destination;
@@ -3579,7 +3585,7 @@ function VisualTripSheet({
               onToggleSave({
                 routeId: detail.route.routeId,
                 routeCode: detail.route.routeCode,
-                destination: destTitle,
+                destination: rawDestTitle,
                 tripId: detail.trip.tripId,
                 boardStopId: boardStopObj?.stopId,
               })

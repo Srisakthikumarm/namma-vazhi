@@ -300,3 +300,27 @@ export function toTamilPlaceText(raw: string): string {
 
   return converted.replace(/@@T(\d+)@@/g, (_, idx) => tokens[Number(idx)] ?? "");
 }
+
+const REVERSE_TAMIL_PHRASES: Array<[string, string]> = [
+  ["செங்குன்றம் பேருந்து முனையம்", "Redhills Bus Terminus"],
+  ["எம்.ஜி.ஆர். சென்ட்ரல்", "M.G.R. Central"],
+  ["தீவுத் திடல்", "Island Ground"],
+  ["ரிப்பன் கட்டிடம்", "Ripon Building"],
+  ["பிராட்வே", "Broadway"],
+  ["பெரியமேடு", "Periyamedu"],
+  ["பூக்கடை", "Flower Bazaar"],
+  ["தி.வி.க. நகர்", "T.V.K. Nagar"],
+  ["பூங்கா ரயில் நிலையம்", "Park Station"],
+];
+
+/**
+ * Best-effort reverse lookup for previously saved Tamil glossary labels when switching back to English.
+ */
+export function fromTamilGlossaryText(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || !/[\u0B80-\u0BFF]/.test(trimmed)) return trimmed;
+  for (const [ta, en] of REVERSE_TAMIL_PHRASES) {
+    if (trimmed === ta) return en;
+  }
+  return trimmed;
+}
