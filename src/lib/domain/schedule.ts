@@ -290,17 +290,13 @@ export function searchRoutesAndServices(
     400
   );
 
-  // If a local bus stop/stand has no direct timetable rows yet, expand safely within 3.5 km in the same district
+  // If exact stops have no direct connecting trips (e.g. village stop near a highway stop), expand safely within 3.5 km in the same district
   if (candidateTripIds.length === 0) {
     const expandNearbyIfUnscheduled = (
       baseStop: typeof originStop,
       baseIds: string[]
     ): string[] => {
-      if (
-        db.hasAnyTripStops(baseIds) ||
-        baseStop.lat == null ||
-        baseStop.lng == null
-      ) {
+      if (baseStop.lat == null || baseStop.lng == null) {
         return baseIds;
       }
       const dLat = 0.032; // ~3.5 km
@@ -318,6 +314,17 @@ export function searchRoutesAndServices(
             !s.district ||
             s.district.toLowerCase() === baseStop.district.toLowerCase()
         )
+        .sort((a, b) => {
+          const da =
+            a.lat != null && a.lng != null
+              ? Math.hypot(a.lat - baseStop.lat!, a.lng - baseStop.lng!)
+              : Infinity;
+          const dbDist =
+            b.lat != null && b.lng != null
+              ? Math.hypot(b.lat - baseStop.lat!, b.lng - baseStop.lng!)
+              : Infinity;
+          return da - dbDist;
+        })
         .map((s) => s.stopId);
       return Array.from(new Set([...baseIds, ...nearby]));
     };
@@ -360,13 +367,17 @@ export function searchRoutesAndServices(
     const lastDestIdx = matchingDestIndices[matchingDestIndices.length - 1];
 
     let originIdx = -1;
-    if (liveLocation && userLat != null && userLng != null) {
+    const refOriginLat =
+      liveLocation && userLat != null ? userLat : originStop.lat;
+    const refOriginLng =
+      liveLocation && userLng != null ? userLng : originStop.lng;
+    if (refOriginLat != null && refOriginLng != null) {
       let bestDist = Infinity;
       for (let i = 0; i < lastDestIdx; i++) {
         if (!originIdSet.has(tripStops[i].stopId)) continue;
         const st = tripStops[i].stop;
         if (st.lat != null && st.lng != null) {
-          const d = Math.hypot(st.lat - userLat, st.lng - userLng);
+          const d = Math.hypot(st.lat - refOriginLat, st.lng - refOriginLng);
           if (d < bestDist) {
             bestDist = d;
             originIdx = i;

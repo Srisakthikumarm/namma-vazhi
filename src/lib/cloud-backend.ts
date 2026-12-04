@@ -608,11 +608,63 @@ export async function cloudSearchRoutesAndServices(params: {
 
   const { sources, calendars } = await getAllSourcesAndCalendars();
 
-  const { data: patternRows } = await sb.rpc("find_route_patterns_between", {
+  let { data: patternRows } = await sb.rpc("find_route_patterns_between", {
     origin_ids: originGroup.groupIds,
     dest_ids: destGroup.groupIds,
     max_rows: 60,
   });
+
+  // If exact origin/destination stop IDs have no direct connecting routes (e.g. nearby village stop planning a trip), expand within ~3.5 km in the same district
+  if (!Array.isArray(patternRows) || patternRows.length === 0) {
+    const expandStopGroupNearby = async (
+      baseStop: StopLocation,
+      baseIds: string[]
+    ): Promise<string[]> => {
+      if (baseStop.lat == null || baseStop.lng == null) return baseIds;
+      const dLat = 0.032; // ~3.5 km
+      const dLng = 0.032;
+      const nearby = await cloudFindStopsInBounds(
+        baseStop.lat - dLat,
+        baseStop.lat + dLat,
+        baseStop.lng - dLng,
+        baseStop.lng + dLng
+      );
+      const sameDist = nearby
+        .filter(
+          (s) =>
+            !baseStop.district ||
+            !s.district ||
+            s.district.toLowerCase() === baseStop.district.toLowerCase()
+        )
+        .sort(
+          (a, b) =>
+            haversineDistanceKm(baseStop.lat!, baseStop.lng!, a.lat!, a.lng!) -
+            haversineDistanceKm(baseStop.lat!, baseStop.lng!, b.lat!, b.lng!)
+        )
+        .slice(0, 20)
+        .map((s) => s.stopId);
+      return Array.from(new Set([...baseIds, ...sameDist]));
+    };
+
+    const [expandedOrigIds, expandedDestIds] = await Promise.all([
+      expandStopGroupNearby(originGroup.resolved, originGroup.groupIds),
+      expandStopGroupNearby(destGroup.resolved, destGroup.groupIds),
+    ]);
+
+    if (
+      expandedOrigIds.length > originGroup.groupIds.length ||
+      expandedDestIds.length > destGroup.groupIds.length
+    ) {
+      originGroup.groupIds = expandedOrigIds;
+      destGroup.groupIds = expandedDestIds;
+      const retry = await sb.rpc("find_route_patterns_between", {
+        origin_ids: originGroup.groupIds,
+        dest_ids: destGroup.groupIds,
+        max_rows: 60,
+      });
+      patternRows = retry.data;
+    }
+  }
 
   const directMatches: SearchServiceMatch[] = [];
 
@@ -667,9 +719,27 @@ export async function cloudSearchRoutesAndServices(params: {
       ])
     );
 
+    const refOrigLat =
+      liveLocation && userLat != null ? userLat : originGroup.resolved.lat;
+    const refOrigLng =
+      liveLocation && userLng != null ? userLng : originGroup.resolved.lng;
+
     const patByRoute = new Map<string, Record<string, unknown>>();
+    const patBestDist = new Map<string, number>();
     for (const p of patternRows as Array<Record<string, unknown>>) {
-      patByRoute.set(String(p.route_id), p);
+      const rId = String(p.route_id);
+      const oStop = stopMap.get(String(p.origin_stop_id));
+      const d =
+        refOrigLat != null &&
+        refOrigLng != null &&
+        oStop?.lat != null &&
+        oStop?.lng != null
+          ? haversineDistanceKm(refOrigLat, refOrigLng, oStop.lat, oStop.lng)
+          : Infinity;
+      if (!patByRoute.has(rId) || d < (patBestDist.get(rId) ?? Infinity)) {
+        patByRoute.set(rId, p);
+        patBestDist.set(rId, d);
+      }
     }
 
     for (const rawTrip of tripsRes.data ?? []) {

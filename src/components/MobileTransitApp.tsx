@@ -1223,7 +1223,7 @@ export function MobileTransitApp({
       boardId?: string,
       destId?: string,
       serviceDateOverride?: string,
-      coordOverride?: { lat: number; lng: number },
+      coordOverride?: { lat: number; lng: number } | null,
       pushHistory = true
     ) => {
       setLoadingTrip(true);
@@ -1231,9 +1231,11 @@ export function MobileTransitApp({
       try {
         const sp = new URLSearchParams({
           date: serviceDateOverride ?? travelDate,
-          userLat: String(coordOverride?.lat ?? userLat),
-          userLng: String(coordOverride?.lng ?? userLng),
         });
+        if (coordOverride !== null) {
+          sp.set("userLat", String(coordOverride?.lat ?? userLat));
+          sp.set("userLng", String(coordOverride?.lng ?? userLng));
+        }
         if (boardId) sp.set("boardingStopId", boardId);
         if (destId) sp.set("destinationStopId", destId);
         const refIso = getEffectiveRefIso();
@@ -1272,11 +1274,18 @@ export function MobileTransitApp({
         setSelectedRouteInfo(json);
         pushNavLayer("search");
         if (json.trips?.[0]) {
-          await loadTripDetail(json.trips[0].tripId, undefined, undefined, undefined, undefined, false);
+          await loadTripDetail(
+            json.trips[0].tripId,
+            undefined,
+            undefined,
+            undefined,
+            usingLiveLocation ? { lat: userLat, lng: userLng } : null,
+            false
+          );
         }
       }
     },
-    [loadTripDetail, pushNavLayer]
+    [loadTripDetail, pushNavLayer, usingLiveLocation, userLat, userLng]
   );
 
   const runTripSearch = useCallback(
@@ -1403,7 +1412,7 @@ export function MobileTransitApp({
               first.originStop.stopId,
               first.destinationStop.stopId,
               first.serviceDate,
-              { lat: effLat, lng: effLng },
+              liveMode ? { lat: effLat, lng: effLng } : null,
               false
             );
           } else {
@@ -2260,7 +2269,15 @@ export function MobileTransitApp({
                     >
                       <button
                         type="button"
-                        onClick={() => void loadTripDetail(sr.tripId, sr.boardStopId)}
+                        onClick={() =>
+                          void loadTripDetail(
+                            sr.tripId,
+                            sr.boardStopId,
+                            undefined,
+                            undefined,
+                            usingLiveLocation ? { lat: userLat, lng: userLng } : null
+                          )
+                        }
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-slate-800 hover:bg-blue-50 cursor-pointer"
                       >
                         <span className="rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
@@ -2536,7 +2553,9 @@ export function MobileTransitApp({
                             m.trip.tripId,
                             m.originStop.stopId,
                             m.destinationStop.stopId,
-                            m.serviceDate
+                            m.serviceDate,
+                            usingLiveLocation ? { lat: userLat, lng: userLng } : null,
+                            false
                           );
                         }}
                         className={`w-full rounded-2xl border p-3 text-left transition-all cursor-pointer ${
@@ -2775,9 +2794,15 @@ export function MobileTransitApp({
           )}
 
           {!loadingTrip && tripDetail && (() => {
-            const matchedStop = nearbyData?.nearbyStops.find(
-              (ns) => ns.stop.stopId === (boardingStopId ?? tripDetail.boardingArrival?.stop.stopId)
-            );
+            const isNearbyLiveContext =
+              usingLiveLocation || (!searchResult && !selectedRouteInfo);
+            const matchedStop = isNearbyLiveContext
+              ? nearbyData?.nearbyStops.find(
+                  (ns) =>
+                    ns.stop.stopId ===
+                    (boardingStopId ?? tripDetail.boardingArrival?.stop.stopId)
+                )
+              : undefined;
             const isSaved = savedRoutes.some((sr) => sr.routeId === tripDetail.route.routeId);
             return (
               <VisualTripSheet
@@ -2786,6 +2811,7 @@ export function MobileTransitApp({
                 destinationStopId={destinationStopId}
                 walkMinutes={matchedStop?.walkMinutes ?? null}
                 walkMeters={matchedStop?.distanceMeters ?? null}
+                plannedOrigin={!usingLiveLocation ? searchResult?.originResolved ?? null : null}
                 realNowMs={realNowMs}
                 lang={uiLang}
                 isSaved={isSaved}
@@ -2801,7 +2827,7 @@ export function MobileTransitApp({
                     stopId,
                     destinationStopId,
                     tripDetail.serviceDate,
-                    undefined,
+                    isNearbyLiveContext ? { lat: userLat, lng: userLng } : null,
                     false
                   )
                 }
@@ -3322,12 +3348,23 @@ function VisualTransferSheet({
   );
 }
 
+function calcApproxKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 function VisualTripSheet({
   detail,
   boardingStopId,
   destinationStopId,
   walkMinutes,
   walkMeters,
+  plannedOrigin,
   realNowMs,
   lang,
   isSaved,
@@ -3341,6 +3378,7 @@ function VisualTripSheet({
   destinationStopId?: string;
   walkMinutes?: number | null;
   walkMeters?: number | null;
+  plannedOrigin?: StopLocation | null;
   realNowMs: number;
   lang: "en" | "ta";
   isSaved: boolean;
@@ -3349,16 +3387,10 @@ function VisualTripSheet({
   onSelectBoardingStop: (stopId: string) => void;
   onReportIssue?: (detail: TripDetailResponse) => void;
 }) {
-  const hasFeederOrAuto = Boolean(
-    detail.feederInfo ||
-      detail.instructions?.some(
-        (st) => st.badge?.includes("Auto") || st.badge?.includes("Moderate")
-      )
-  );
   const [showMeta, setShowMeta] = useState(false);
   const [showAllEarlier, setShowAllEarlier] = useState(false);
   const [showAllMiddle, setShowAllMiddle] = useState(false);
-  const [showStepGuide, setShowStepGuide] = useState(hasFeederOrAuto);
+  const [showStepGuide, setShowStepGuide] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [reminderSet, setReminderSet] = useState(false);
   const [reminderNotice, setReminderNotice] = useState<string | null>(null);
@@ -3369,11 +3401,11 @@ function VisualTripSheet({
     setShowAllMiddle(false);
     setReminderSet(false);
     setReminderNotice(null);
-    setShowStepGuide(hasFeederOrAuto);
+    setShowStepGuide(false);
     return () => {
       if (reminderTimerRef.current) clearTimeout(reminderTimerRef.current);
     };
-  }, [detail.trip.tripId, hasFeederOrAuto]);
+  }, [detail.trip.tripId]);
 
   const t = UI_TEXT[lang];
   const rawBoardIdx = boardingStopId
@@ -3655,34 +3687,76 @@ function VisualTripSheet({
           </div>
 
           <div className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-slate-50 px-2 sm:px-2.5 py-2">
-            <div className="truncate text-[10px] sm:text-[11px] font-semibold text-slate-500 leading-tight">
-              {t.walk}
-            </div>
-            <div className="mt-0.5 text-[15px] font-extrabold text-slate-900 tabular-nums">
-              {walkMinutes != null
-                ? lang === "ta"
-                  ? `${walkMinutes} நிமி.`
-                  : `${walkMinutes} min`
-                : "—"}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px]">
-              {walkMeters != null && (
-                <span className="whitespace-nowrap text-slate-500">
-                  {walkMeters} {lang === "ta" ? "மீ" : "m"}
-                </span>
-              )}
-              {boardStopObj?.stop.lat != null && boardStopObj?.stop.lng != null && (
-                <a
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${boardStopObj.stop.lat},${boardStopObj.stop.lng}&travelmode=walking`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-0.5 whitespace-nowrap font-bold text-blue-600 hover:underline"
-                >
-                  <span>{t.directions}</span>
-                  <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                </a>
-              )}
-            </div>
+            {walkMinutes != null ? (
+              <>
+                <div className="truncate text-[10px] sm:text-[11px] font-semibold text-slate-500 leading-tight">
+                  {t.walk}
+                </div>
+                <div className="mt-0.5 text-[15px] font-extrabold text-slate-900 tabular-nums">
+                  {lang === "ta" ? `${walkMinutes} நிமி.` : `${walkMinutes} min`}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px]">
+                  {walkMeters != null && (
+                    <span className="whitespace-nowrap text-slate-500">
+                      {walkMeters} {lang === "ta" ? "மீ" : "m"}
+                    </span>
+                  )}
+                  {boardStopObj?.stop.lat != null && boardStopObj?.stop.lng != null && (
+                    <a
+                      href={`https://www.google.com/maps/dir/?api=1&destination=${boardStopObj.stop.lat},${boardStopObj.stop.lng}&travelmode=walking`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 whitespace-nowrap font-bold text-blue-600 hover:underline"
+                    >
+                      <span>{t.directions}</span>
+                      <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                    </a>
+                  )}
+                </div>
+              </>
+            ) : (() => {
+              const originDistKm =
+                plannedOrigin?.lat != null &&
+                plannedOrigin?.lng != null &&
+                boardStopObj?.stop.lat != null &&
+                boardStopObj?.stop.lng != null &&
+                plannedOrigin.stopId !== boardStopObj.stopId
+                  ? calcApproxKm(
+                      plannedOrigin.lat,
+                      plannedOrigin.lng,
+                      boardStopObj.stop.lat,
+                      boardStopObj.stop.lng
+                    )
+                  : null;
+              return (
+                <>
+                  <div className="truncate text-[10px] sm:text-[11px] font-semibold text-slate-500 leading-tight">
+                    {lang === "ta" ? "ஏறும் நிறுத்தம்" : "Board at"}
+                  </div>
+                  <div className="mt-0.5 truncate text-xs sm:text-[13px] font-extrabold text-slate-900">
+                    {displayPlace(boardStopObj?.stop.name ?? "", lang)}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px]">
+                    {originDistKm != null && originDistKm >= 0.3 && (
+                      <span className="whitespace-nowrap text-slate-500">
+                        ~{originDistKm.toFixed(1)} {lang === "ta" ? "கி.மீ." : "km"}
+                      </span>
+                    )}
+                    {boardStopObj?.stop.lat != null && boardStopObj?.stop.lng != null && (
+                      <a
+                        href={`https://www.google.com/maps/dir/?api=1&destination=${boardStopObj.stop.lat},${boardStopObj.stop.lng}&travelmode=walking`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-0.5 whitespace-nowrap font-bold text-blue-600 hover:underline"
+                      >
+                        <span>{t.directions}</span>
+                        <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <div className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-slate-50 px-2 sm:px-2.5 py-2">
