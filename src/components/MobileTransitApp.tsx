@@ -1271,20 +1271,12 @@ export function MobileTransitApp({
       if (res.ok) {
         const json = await res.json();
         setSelectedRouteInfo(json);
+        setTripDetail(null);
+        setSelectedTransfer(null);
         pushNavLayer("search");
-        if (json.trips?.length === 1) {
-          await loadTripDetail(
-            json.trips[0].tripId,
-            undefined,
-            undefined,
-            undefined,
-            usingLiveLocation ? { lat: userLat, lng: userLng } : null,
-            false
-          );
-        }
       }
     },
-    [loadTripDetail, pushNavLayer, usingLiveLocation, userLat, userLng]
+    [pushNavLayer]
   );
 
   const runTripSearch = useCallback(
@@ -1644,27 +1636,6 @@ export function MobileTransitApp({
     showEarlierDeparted,
   ]);
 
-  useEffect(() => {
-    if (searchResult?.status !== "success") return;
-    const items = filteredMatchesData.items;
-    if (items.length === 0) {
-      setTripDetail(null);
-      return;
-    }
-    if (!tripDetail || !items.some((x) => x.match.trip.tripId === tripDetail.trip.tripId)) {
-      const target = filteredMatchesData.upcomingFirst?.match;
-      if (target) {
-        void loadTripDetail(
-          target.trip.tripId,
-          target.originStop.stopId,
-          target.destinationStop.stopId,
-          target.serviceDate
-        );
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredMatchesData]);
-
   const estimatedBusPosition = useMemo(() => {
     if (!tripDetail || tripDetail.progress.state !== "Estimated") return null;
     const seg = tripDetail.progress.currentSegment;
@@ -1753,8 +1724,12 @@ export function MobileTransitApp({
 
         {/* LEFT RAIL / MOBILE INTERACTION SHEET */}
         <div className="order-2 lg:order-1 lg:col-span-5 space-y-3">
-          {/* Unified From -> To / Bus No. Search Card */}
-          <section className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-sm space-y-2.5">
+          {/* Unified From -> To / Bus No. Search Card (hidden on mobile while viewing bus details) */}
+          <section
+            className={`${
+              tripDetail || selectedTransfer || loadingTrip ? "hidden lg:block " : ""
+            }rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-sm space-y-2.5`}
+          >
             {/* Row 1: Location Context (Near Me + District + EN/தமிழ் Toggle) */}
             <div className="flex items-center gap-1.5 sm:gap-2">
               <button
@@ -2355,67 +2330,157 @@ export function MobileTransitApp({
               </div>
             )}
 
-          {/* SELECTED ROUTE BY BUS NO HEADER */}
+          {/* SELECTED ROUTE BY BUS NO LIST — unified exact card UI matching Buses Near You */}
           {selectedRouteInfo && !tripDetail && !loadingTrip && !selectedTransfer && (
-            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-2.5">
+            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`rounded-lg px-2.5 py-1 text-xs font-extrabold ${getOperatorBadgeClass(
-                      selectedRouteInfo.route.operator
-                    )}`}
-                  >
-                    {selectedRouteInfo.route.routeCode}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-bold text-slate-900">
-                      {selectedRouteInfo.route.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {selectedRouteInfo.route.operator}
-                    </div>
-                  </div>
+                <div className="min-w-0">
+                  <h2 className="flex items-center gap-1.5 whitespace-nowrap text-[13px] sm:text-sm font-bold text-slate-900">
+                    <span className="truncate">
+                      {uiLang === "ta"
+                        ? `பேருந்து ${selectedRouteInfo.route.routeCode} நேரங்கள்`
+                        : `Bus ${selectedRouteInfo.route.routeCode} Departures`}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                      {filteredRouteTrips.length}
+                    </span>
+                  </h2>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {selectedRouteInfo.route.operator} ·{" "}
+                    {translateServiceType(selectedRouteInfo.route.serviceType, uiLang)}
+                  </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleClearDestination}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-bold text-blue-600 hover:underline cursor-pointer"
                 >
-                  <ArrowLeft className="h-3 w-3" />
-                  <span>{uiLang === "ta" ? t.busesNearYou : "Close"}</span>
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>{uiLang === "ta" ? t.busesNearYou : "Buses Near You"}</span>
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {filteredRouteTrips.slice(0, 18).map(({ trip: t, isPast }) => (
-                  <button
-                    key={t.tripId}
-                    type="button"
-                    onClick={() =>
-                      void loadTripDetail(
-                        t.tripId,
-                        undefined,
-                        undefined,
-                        undefined,
-                        usingLiveLocation ? { lat: userLat, lng: userLng } : null,
-                        true
-                      )
-                    }
-                    className={`rounded-lg border px-2 py-1 font-mono text-[11px] cursor-pointer ${
-                      isPast
-                        ? "border-dashed border-slate-300 bg-slate-100 text-slate-400"
-                        : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 hover:bg-blue-50"
-                    }`}
-                  >
-                    {t.departureTime}
-                    {isPast ? (uiLang === "ta" ? " · சென்றது" : " · Past") : ""}
-                  </button>
-                ))}
-                {filteredRouteTrips.length === 0 && (
-                  <span className="text-[11px] text-slate-500">
-                    No departures after {useCustomTime ? customTime : "now"} on {travelDate}.
-                  </span>
-                )}
-              </div>
+
+              {filteredRouteTrips.length === 0 ? (
+                <div className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-600">
+                  {uiLang === "ta"
+                    ? `${travelDate} அன்று ${useCustomTime ? customTime : "இப்போது"}க்குப் பிறகு புறப்பாடுகள் இல்லை.`
+                    : `No departures after ${useCustomTime ? customTime : "now"} on ${travelDate}.`}
+                </div>
+              ) : (
+                <div className="space-y-2.5 lg:max-h-[calc(100vh-290px)] lg:overflow-y-auto lg:pr-0.5">
+                  {filteredRouteTrips.slice(0, 24).map(({ trip: tripItem, isPast }) => {
+                    const dir = parseRouteDirection(
+                      selectedRouteInfo.route.name || tripItem.headsign,
+                      tripItem.headsign,
+                      uiLang
+                    );
+                    const todayStr = toLocalYmd(new Date(realNowMs));
+                    const isFutureDate = travelDate > todayStr;
+                    const depMs = parseServiceTimeMs(travelDate, tripItem.departureTime, 0);
+                    const minsUntil =
+                      !isPast && depMs != null && travelDate === todayStr
+                        ? Math.round((depMs - realNowMs) / 60000)
+                        : null;
+                    return (
+                      <button
+                        key={tripItem.tripId}
+                        type="button"
+                        onClick={() =>
+                          void loadTripDetail(
+                            tripItem.tripId,
+                            undefined,
+                            undefined,
+                            undefined,
+                            usingLiveLocation ? { lat: userLat, lng: userLng } : null,
+                            true
+                          )
+                        }
+                        className={`w-full rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+                          isPast
+                            ? "border-slate-200 bg-slate-50/90 opacity-75 hover:opacity-100 hover:border-slate-300"
+                            : "border-slate-200 bg-white hover:border-blue-400 hover:shadow-sm"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                            <span
+                              className={`mt-0.5 inline-flex min-w-[50px] shrink-0 items-center justify-center rounded-xl px-2 py-1.5 text-xs font-extrabold tracking-tight ${
+                                isPast
+                                  ? "bg-slate-400 text-white"
+                                  : getOperatorBadgeClass(selectedRouteInfo.route.operator)
+                              }`}
+                            >
+                              {selectedRouteInfo.route.routeCode}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div
+                                className={`line-clamp-2 text-[14px] font-bold leading-snug ${
+                                  isPast ? "text-slate-600" : "text-slate-900"
+                                }`}
+                              >
+                                {dir.destination ||
+                                  displayPlace(
+                                    selectedRouteInfo.sampleStops[
+                                      selectedRouteInfo.sampleStops.length - 1
+                                    ]?.stop.name ?? selectedRouteInfo.route.name,
+                                    uiLang
+                                  )}
+                              </div>
+                              <div className="mt-0.5 truncate text-[12px] text-slate-500">
+                                {dir.origin
+                                  ? `${t.fromOriginPrefix(dir.origin)} · ${translateServiceType(selectedRouteInfo.route.serviceType, uiLang)}`
+                                  : `${selectedRouteInfo.route.operator} · ${translateServiceType(selectedRouteInfo.route.serviceType, uiLang)}`}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 text-right">
+                            <div
+                              className={`font-mono text-[15px] font-extrabold tabular-nums ${
+                                isPast ? "text-slate-500" : "text-slate-900"
+                              }`}
+                            >
+                              {tripItem.departureTime}
+                            </div>
+                            <div className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                              {isPast
+                                ? t.departed
+                                : isFutureDate
+                                  ? t.scheduled
+                                  : minsUntil != null
+                                    ? minsUntil <= 0
+                                      ? t.dueNow
+                                      : t.inMins(minsUntil)
+                                    : tripItem.arrivalTime}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-slate-400">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3 shrink-0" />
+                            <span>
+                              {t.scheduled}
+                              {tripItem.arrivalTime
+                                ? uiLang === "ta"
+                                  ? ` · சேரும் நேரம் ${tripItem.arrivalTime}`
+                                  : ` · Arrives ${tripItem.arrivalTime}`
+                                : ""}
+                            </span>
+                          </span>
+                          <span className="inline-flex items-center rounded-lg bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 whitespace-nowrap">
+                            {isPast
+                              ? t.departed
+                              : uiLang === "ta"
+                                ? `${selectedRouteInfo.sampleStops.length} நிறுத்தங்கள்`
+                                : `${selectedRouteInfo.sampleStops.length} stops`}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
 
