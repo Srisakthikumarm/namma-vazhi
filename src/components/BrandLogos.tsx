@@ -6,11 +6,11 @@ import { useRouter } from "next/navigation";
 function useSyncedUiLang(): "en" | "ta" {
   const [lang, setLang] = useState<"en" | "ta">("en");
   useEffect(() => {
-    const sync = () => {
+    const sync = (evt?: Event) => {
       try {
-        const sessionLang = window.sessionStorage.getItem("nv_ui_lang_session_v1");
-        if (sessionLang === "ta" || sessionLang === "en") {
-          setLang(sessionLang);
+        const detailLang = (evt as CustomEvent<{ lang?: "en" | "ta" }> | undefined)?.detail?.lang;
+        if (detailLang === "ta" || detailLang === "en") {
+          setLang(detailLang);
           return;
         }
         const confirmedTa =

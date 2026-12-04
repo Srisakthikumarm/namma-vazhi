@@ -17,6 +17,7 @@ import {
   ExternalLink,
   Footprints,
   History,
+  Languages,
   Loader2,
   LocateFixed,
   MapPin,
@@ -555,7 +556,6 @@ const RECENT_SEARCHES_KEY = "nv_recent_searches_v1";
 const SAVED_ROUTES_KEY = "nv_saved_routes_v1";
 const PERSISTENT_LANG_KEY = "nv_ui_lang_v1";
 const LANG_CONFIRMED_KEY = "nv_ui_lang_confirmed_v1";
-const SESSION_LANG_KEY = "nv_ui_lang_session_v1";
 const SESSION_LANG_ANSWERED_KEY = "nv_ui_lang_answered_v1";
 const LEFT_IN_TAMIL_KEY = "nv_left_in_tamil_v1";
 const LANG_COOKIE_NAME = "nv_ui_lang";
@@ -565,6 +565,14 @@ function setLangCookie(lang: "en" | "ta") {
     document.cookie = `${LANG_COOKIE_NAME}=${lang}; path=/; max-age=31536000; SameSite=Lax`;
   } catch {
     // Ignore cookie errors
+  }
+}
+
+function dispatchLangSync(lang: "en" | "ta") {
+  try {
+    window.dispatchEvent(new CustomEvent("nv-lang-change", { detail: { lang } }));
+  } catch {
+    // Ignore dispatch errors
   }
 }
 
@@ -608,37 +616,27 @@ export function MobileTransitApp({
   useEffect(() => {
     let returnPromptTimer: ReturnType<typeof setTimeout> | null = null;
     try {
-      const sessionLang = window.sessionStorage.getItem(SESSION_LANG_KEY);
+      window.sessionStorage.removeItem("nv_ui_lang_session_v1");
       const confirmedAlwaysTa =
         window.localStorage.getItem(LANG_CONFIRMED_KEY) === "1" &&
         window.localStorage.getItem(PERSISTENT_LANG_KEY) === "ta";
       const leftInTamilBefore = window.localStorage.getItem(LEFT_IN_TAMIL_KEY) === "1";
 
-      if (sessionLang === "ta" || sessionLang === "en") {
-        setUiLang(sessionLang);
-        if (
-          sessionLang === "ta" &&
-          !confirmedAlwaysTa &&
-          leftInTamilBefore &&
-          window.sessionStorage.getItem(SESSION_LANG_ANSWERED_KEY) !== "1"
-        ) {
-          setTamilPromptMode("in_session");
-          returnPromptTimer = setTimeout(() => setShowTamilDefaultPrompt(true), 1350);
-        }
-      } else if (confirmedAlwaysTa) {
+      if (confirmedAlwaysTa) {
         window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
         setUiLang("ta");
         setLangCookie("ta");
+        dispatchLangSync("ta");
       } else {
         window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
         setLangCookie("en");
         setUiLang("en");
+        dispatchLangSync("en");
         if (leftInTamilBefore) {
           setTamilPromptMode("on_return");
           returnPromptTimer = setTimeout(() => setShowTamilDefaultPrompt(true), 1350);
         }
       }
-      window.dispatchEvent(new Event("nv-lang-change"));
 
       const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
       if (raw) {
@@ -726,7 +724,6 @@ export function MobileTransitApp({
     setUiLang(nextLang);
     try {
       if (nextLang === "en") {
-        window.sessionStorage.removeItem(SESSION_LANG_KEY);
         window.sessionStorage.removeItem(SESSION_LANG_ANSWERED_KEY);
         window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
         window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
@@ -734,11 +731,10 @@ export function MobileTransitApp({
         setLangCookie("en");
         setShowTamilDefaultPrompt(false);
       } else {
-        window.sessionStorage.setItem(SESSION_LANG_KEY, "ta");
         window.sessionStorage.removeItem(SESSION_LANG_ANSWERED_KEY);
         setShowTamilDefaultPrompt(false);
       }
-      window.dispatchEvent(new Event("nv-lang-change"));
+      dispatchLangSync(nextLang);
     } catch {
       // Ignore storage errors
     }
@@ -751,9 +747,8 @@ export function MobileTransitApp({
       window.localStorage.setItem(LANG_CONFIRMED_KEY, "1");
       window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
       setLangCookie("ta");
-      window.sessionStorage.removeItem(SESSION_LANG_KEY);
       window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
-      window.dispatchEvent(new Event("nv-lang-change"));
+      dispatchLangSync("ta");
     } catch {
       // Ignore storage errors
     }
@@ -761,34 +756,36 @@ export function MobileTransitApp({
   }, []);
 
   const declineAlwaysTamil = useCallback(() => {
+    setUiLang("en");
     try {
       window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
       window.localStorage.removeItem(LANG_CONFIRMED_KEY);
       window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
       setLangCookie("en");
       window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
-      if (tamilPromptMode === "in_session") {
-        window.sessionStorage.setItem(SESSION_LANG_KEY, "ta");
-      } else {
-        window.sessionStorage.removeItem(SESSION_LANG_KEY);
-        setUiLang("en");
-      }
-      window.dispatchEvent(new Event("nv-lang-change"));
-    } catch {
-      // Ignore storage errors
-    }
-    setShowTamilDefaultPrompt(false);
-  }, [tamilPromptMode]);
-
-  const dismissTamilPrompt = useCallback(() => {
-    try {
-      window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
-      window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
+      dispatchLangSync("en");
     } catch {
       // Ignore storage errors
     }
     setShowTamilDefaultPrompt(false);
   }, []);
+
+  const dismissTamilPrompt = useCallback(() => {
+    try {
+      window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
+      window.localStorage.removeItem(LANG_CONFIRMED_KEY);
+      window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
+      setLangCookie("en");
+      window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
+      if (tamilPromptMode === "on_return") {
+        setUiLang("en");
+        dispatchLangSync("en");
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setShowTamilDefaultPrompt(false);
+  }, [tamilPromptMode]);
 
   const toggleSaveRoute = useCallback((item: SavedRouteItem) => {
     setSavedRoutes((prev) => {
@@ -2988,60 +2985,60 @@ export function MobileTransitApp({
           aria-modal="true"
           aria-label="தமிழ் மொழி விருப்பம்"
           onClick={dismissTamilPrompt}
-          className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4"
+            className="relative w-full max-w-[360px] rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-2xl space-y-4"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-100 text-sm font-extrabold text-blue-700">
-                  தமிழ்
-                </span>
-                <div>
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    {tamilPromptMode === "on_return"
-                      ? "இனி எப்போதும் தமிழில் திறக்கவா?"
-                      : "தமிழ் மொழியிலேயே தொடரவா?"}
-                  </h2>
-                  <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-                    Language Preference · மொழி தேர்வு
-                  </p>
-                </div>
+            <button
+              type="button"
+              onClick={dismissTamilPrompt}
+              aria-label="மூடு"
+              className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="flex items-start gap-3.5 pr-6">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-blue-200/80 bg-gradient-to-br from-blue-50 to-indigo-100 text-blue-700 shadow-xs">
+                <Languages className="h-5 w-5" />
               </div>
-              <button
-                type="button"
-                onClick={dismissTamilPrompt}
-                aria-label="மூடு"
-                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="min-w-0">
+                <span className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-blue-700">
+                  தமிழ் · English
+                </span>
+                <h2 className="mt-1 text-[15px] font-extrabold leading-snug text-slate-900">
+                  எப்போதும் தமிழ் மொழியில் திறக்கவா?
+                </h2>
+              </div>
             </div>
 
-            <p className="text-xs leading-relaxed text-slate-600">
+            <p className="text-[13px] leading-relaxed text-slate-600">
               {tamilPromptMode === "on_return"
-                ? "கடைசியாக தமிழ் மொழியைப் பயன்படுத்தினீர்கள். ஒவ்வொரு முறை வரும்போதும் தமிழிலேயே திறக்க வேண்டுமா? (பதிலளிக்காவிட்டால் English இயல்பாக இருக்கும்.)"
-                : "நீங்கள் தமிழ் மொழியைப் பயன்படுத்துகிறீர்கள். ஒவ்வொரு முறை வரும்போதும் தமிழிலேயே திறக்க வேண்டுமா?"}
+                ? "கடைசியாக தமிழ் மொழியைப் பயன்படுத்தினீர்கள். இனி ஒவ்வொரு முறை வரும்போதும் தமிழிலேயே திறக்க வேண்டுமா?"
+                : "நீங்கள் தமிழ் மொழியைப் பயன்படுத்திக்கொண்டிருக்கிறீர்கள். இனி எப்போதும் தமிழிலேயே திறக்க வேண்டுமா?"}
             </p>
 
-            <div className="flex flex-col gap-2">
+            <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-500">
+              ‘ஆம்’ என்றால் மட்டுமே தமிழ் நிரந்தரமாகும்; இல்லையெனில் English இயல்பாக இருக்கும்.
+            </div>
+
+            <div className="flex flex-col gap-2 pt-0.5">
               <button
                 type="button"
                 onClick={confirmAlwaysTamil}
-                className="w-full rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 cursor-pointer"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.99] cursor-pointer"
               >
-                ஆம், எப்போதும் தமிழ்
+                <Check className="h-4 w-4" />
+                <span>ஆம், எப்போதும் தமிழ்</span>
               </button>
               <button
                 type="button"
                 onClick={declineAlwaysTamil}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-[0.99] cursor-pointer"
               >
-                {tamilPromptMode === "on_return"
-                  ? "இல்லை, English இயல்பாக இருக்கட்டும்"
-                  : "இல்லை, இப்போது மட்டும்"}
+                இல்லை, English இயல்பாக இருக்கட்டும்
               </button>
             </div>
           </div>
