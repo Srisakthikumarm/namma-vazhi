@@ -237,7 +237,24 @@ function localizeStepForDisplay(
   } else if (step.kind === "board") {
     title = step.title.replace(/^Catch Bus\s+/i, "பேருந்து ஏறுங்கள்: ");
     detail = detail
-      .replace(/^Board Bus ([^\s]+) towards ([^.]+)\./i, (_, code, head) => `பேருந்து ${code} (${displayPlace(head, "ta")} வழி) ஏறவும்.`)
+      .replace(
+        /^Board Bus ([^\s]+) towards ([^.]+(?:\.[^.\s]+)*)\.(.*)$/i,
+        (_, code, head, rest) => {
+          const cleanHead = head
+            .replace(/\(ORDINARY\)/gi, "(சாதாரண)")
+            .replace(/\(EXPRESS\)/gi, "(விரைவு)")
+            .replace(/\(DELUXE\)/gi, "(சொகுசு)")
+            .replace(/\(AC\)/gi, "(ஏ.சி.)")
+            .replace(/\bB\.?\s*T\b/gi, "பேருந்து முனையம்")
+            .replace(/\s+\bTo\b\s+/gi, " – ");
+          const localizedRest = (rest ?? "")
+            .replace(/\s*\(ORDINARY\)\.?/gi, " (சாதாரண)")
+            .replace(/\s*\(EXPRESS\)\.?/gi, " (விரைவு)")
+            .replace(/\s*\(DELUXE\)\.?/gi, " (சொகுசு)")
+            .replace(/\s*\(AC\)\.?/gi, " (ஏ.சி.)");
+          return `பேருந்து ${code} (${displayPlace(cleanHead, "ta")} வழி) ஏறவும்.${localizedRest}`;
+        }
+      )
       .replace(/Expected at (\d{2}:\d{2}) \(in (\d+) min\)\./i, "$1-க்கு வருகிறது ($2 நிமிடத்தில்).")
       .replace(/Scheduled time: (\d{2}:\d{2})\./i, "நேரம்: $1.");
   } else if (step.kind === "ride") {
@@ -369,15 +386,15 @@ const UI_TEXT = {
     edit: "மாற்று",
     fromPlaceholderDist: (d: string) =>
       d === "All Districts"
-        ? "புறப்படும் நிறுத்தம் அல்லது GPS"
-        : `புறப்படும் இடம் (${d}) அல்லது GPS`,
-    toPlaceholderDefault: "சேருமிடம், ஊர் அல்லது பேருந்து எண்",
+        ? "புறப்படும் இடம் / GPS"
+        : `புறப்படும் இடம் · ${displayPlace(d, "ta")}`,
+    toPlaceholderDefault: "சேருமிடம் / பேருந்து எண்",
     toPlaceholderWithFrom: "சேருமிடம் அல்லது ஊர்",
     useGpsTitle: "எனது நேரடி இடம் (GPS)",
     useGpsDesc: "அருகிலுள்ள நிறுத்தத்தைத் தானாகத் தேடு",
     findBuses: "பேருந்து தேடு",
     findingBuses: "தேடுகிறது...",
-    enterDestHint: "சேருமிடம் அல்லது பேருந்து எண் இடவும்",
+    enterDestHint: "சேருமிடம் / பேருந்து எண் தேடு",
     busesNearYou: "அருகிலுள்ள பேருந்துகள்",
     withinKm: (km: number) => `${km} கி.மீ.க்குள்`,
     next3Hrs: "அடுத்த 3 மணி",
@@ -388,20 +405,20 @@ const UI_TEXT = {
     noNearbyBuses: "அடுத்த 3 மணி நேரத்தில் பேருந்துகள் இல்லை. முழு நாள் நேரத்திற்கு மேலே தேடவும்.",
     allStops: "அனைத்து நிறுத்தங்கள்",
     soonest: "விரைவில்",
-    nearestWalk: "அருகிலுள்ள நடை",
-    walkUnit: "நிமிட நடை ·",
+    nearestWalk: "நடை தூரம்",
+    walkUnit: "நிமி. நடை ·",
     leaveNow: "இப்போது கிளம்பவும்",
     hurry: "வேகமாக செல்லவும்",
     likelyMissed: "தவறவிட வாய்ப்பு",
     nextBus: "அடுத்த பேருந்து",
     departed: "புறப்பட்டது",
     dueNow: "இப்போது வருகிறது",
-    inMins: (m: number) => `${m} நிமிடத்தில்`,
+    inMins: (m: number) => `${m} நிமி.ல்`,
     scheduled: "அட்டவணை நேரம்",
     estimated: "வழியில் உள்ளது (கணிப்பு)",
-    arrives: "உங்கள் நிறுத்தத்தில்",
-    walk: "நடை தூரம்",
-    reach: "சேரும் நேரம்:",
+    arrives: "நிறுத்த நேரம்",
+    walk: "நடை",
+    reach: "சேரும் நேரம்",
     stops: "வழித்தட நிறுத்தங்கள்",
     stopsShort: "நிறுத்தங்கள்",
     rideWord: "பயணம்",
@@ -411,7 +428,7 @@ const UI_TEXT = {
       `${dest}-க்கு ${n} நிறுத்தங்கள்`,
     share: "பகிர்",
     copied: "நகலெடுக்கப்பட்டது",
-    directions: "வழிகாட்டி",
+    directions: "வழி",
     yourStop: "உங்கள் நிறுத்தம்",
     busHereNow: "பேருந்து இப்போது இங்கு இருக்கும்",
     destinationLabel: "சேருமிடம்",
@@ -423,10 +440,10 @@ const UI_TEXT = {
     hideMiddle: (n: number) => `இடை ${n} நிறுத்தங்களை மறை`,
     wrongTimingReport: "தவறான நேரம்? புகார் செய்யுங்கள்",
     saveRoute: "வழி சேமி",
-    savedRoute: "முகப்பில் சேமிக்கப்பட்டது",
+    savedRoute: "சேமிக்கப்பட்டது",
     savedRoutesTitle: "சேமித்த வழிகள்",
-    remindMe: "5 நிமி. முன் நினைவூட்டு",
-    reminderSet: "நினைவூட்டல் அமைக்கப்பட்டது",
+    remindMe: "5 நிமி. நினைவூட்டு",
+    reminderSet: "நினைவூட்டல் தயார்",
     howToGo: "படிப்படியான வழிகாட்டி",
     missingBusBar: "பேருந்து இல்லையா / தவறான நேரமா?",
     reportAddBus: "புகார் / பேருந்து சேர்",
@@ -612,6 +629,21 @@ export function MobileTransitApp({
   });
   const footerTapRef = useRef(0);
   const footerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navStackRef = useRef<Array<"search" | "trip" | "modal">>([]);
+
+  const pushNavLayer = useCallback((layer: "search" | "trip" | "modal") => {
+    try {
+      if (navStackRef.current[navStackRef.current.length - 1] !== layer) {
+        navStackRef.current.push(layer);
+        window.history.pushState(
+          { nvLayer: layer, depth: navStackRef.current.length },
+          ""
+        );
+      }
+    } catch {
+      // Ignore history errors in restricted environments
+    }
+  }, []);
 
   useEffect(() => {
     let returnPromptTimer: ReturnType<typeof setTimeout> | null = null;
@@ -710,11 +742,37 @@ export function MobileTransitApp({
       }
     };
 
+    const handlePageShow = (e: PageTransitionEvent) => {
+      try {
+        const confirmedAlwaysTa =
+          window.localStorage.getItem(LANG_CONFIRMED_KEY) === "1" &&
+          window.localStorage.getItem(PERSISTENT_LANG_KEY) === "ta";
+        if (confirmedAlwaysTa) return;
+        const leftInTamilBefore = window.localStorage.getItem(LEFT_IN_TAMIL_KEY) === "1";
+        if (
+          (e.persisted || document.visibilityState === "visible") &&
+          leftInTamilBefore &&
+          window.sessionStorage.getItem(SESSION_LANG_ANSWERED_KEY) !== "1"
+        ) {
+          setUiLang("en");
+          window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
+          setLangCookie("en");
+          dispatchLangSync("en");
+          setTamilPromptMode("on_return");
+          setShowTamilDefaultPrompt(true);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
     window.addEventListener("pagehide", markLeftInTamil);
+    window.addEventListener("pageshow", handlePageShow);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     document.addEventListener("mouseleave", handleMouseLeave);
     return () => {
       window.removeEventListener("pagehide", markLeftInTamil);
+      window.removeEventListener("pageshow", handlePageShow);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       document.removeEventListener("mouseleave", handleMouseLeave);
     };
@@ -830,6 +888,18 @@ export function MobileTransitApp({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [router]);
 
+  const closeReportModal = useCallback(() => {
+    setReportModalOpen(false);
+    if (navStackRef.current[navStackRef.current.length - 1] === "modal") {
+      try {
+        window.history.back();
+        return;
+      } catch {
+        navStackRef.current.pop();
+      }
+    }
+  }, []);
+
   const openReportModal = useCallback(
     (prefill?: Partial<typeof reportPrefill>) => {
       setReportPrefill({
@@ -841,9 +911,38 @@ export function MobileTransitApp({
         tripId: prefill?.tripId ?? null,
       });
       setReportModalOpen(true);
+      pushNavLayer("modal");
     },
-    []
+    [pushNavLayer]
   );
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const popped = navStackRef.current.pop();
+      if (popped === "modal") {
+        setReportModalOpen(false);
+        return;
+      }
+      if (popped === "trip") {
+        setTripDetail(null);
+        setSelectedTransfer(null);
+        setTripError(null);
+        return;
+      }
+      if (popped === "search") {
+        setToQuery("");
+        setToStopId(undefined);
+        setSearchResult(null);
+        setSelectedTransfer(null);
+        setSearchError(null);
+        setSelectedRouteInfo(null);
+        setTripDetail(null);
+        setGoogleTransitRoutes([]);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   // Unified location & GPS state
   const [userLat, setUserLat] = useState<number>(13.0827);
@@ -1056,18 +1155,26 @@ export function MobileTransitApp({
   // From autocomplete strictly filtered to the selected District (unless All Districts)
   useEffect(() => {
     const cleanQ = fromQuery.replace(/^My Live Location\s*·\s*/i, "");
+    const ctrl = new AbortController();
     const t = setTimeout(async () => {
-      const sp = new URLSearchParams({ q: cleanQ });
-      if (selectedDistrict && selectedDistrict !== "All Districts") {
-        sp.set("district", selectedDistrict);
+      try {
+        const sp = new URLSearchParams({ q: cleanQ });
+        if (selectedDistrict && selectedDistrict !== "All Districts") {
+          sp.set("district", selectedDistrict);
+        }
+        const res = await fetch(`/api/locations?${sp.toString()}`, { signal: ctrl.signal });
+        if (res.ok) {
+          const json = await res.json();
+          setFromSuggestions(json.stops ?? []);
+        }
+      } catch {
+        // Ignore aborted fetch
       }
-      const res = await fetch(`/api/locations?${sp.toString()}`);
-      if (res.ok) {
-        const json = await res.json();
-        setFromSuggestions(json.stops ?? []);
-      }
-    }, 180);
-    return () => clearTimeout(t);
+    }, 150);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
   }, [fromQuery, selectedDistrict]);
 
   // To autocomplete: shows selected District stops FIRST, then other districts/interstate; Bus Numbers ONLY when From is at default (empty)
@@ -1077,29 +1184,37 @@ export function MobileTransitApp({
     if (!isFromDefault) {
       setToRouteSuggestions([]);
     }
+    const ctrl = new AbortController();
     const t = setTimeout(async () => {
-      const sp = new URLSearchParams({ q });
-      if (selectedDistrict && selectedDistrict !== "All Districts") {
-        sp.set("preferDistrict", selectedDistrict);
+      try {
+        const sp = new URLSearchParams({ q });
+        if (selectedDistrict && selectedDistrict !== "All Districts") {
+          sp.set("preferDistrict", selectedDistrict);
+        }
+        const [stopRes, routeRes] = await Promise.all([
+          fetch(`/api/locations?${sp.toString()}`, { signal: ctrl.signal }),
+          isFromDefault && q.length >= 1
+            ? fetch(`/api/routes?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
+            : Promise.resolve(null),
+        ]);
+        if (stopRes.ok) {
+          const sj = await stopRes.json();
+          setToStopSuggestions(sj.stops ?? []);
+        }
+        if (routeRes && routeRes.ok) {
+          const rj = await routeRes.json();
+          setToRouteSuggestions((rj.routes ?? []).slice(0, 6));
+        } else {
+          setToRouteSuggestions([]);
+        }
+      } catch {
+        // Ignore aborted fetch
       }
-      const [stopRes, routeRes] = await Promise.all([
-        fetch(`/api/locations?${sp.toString()}`),
-        isFromDefault && q.length >= 1
-          ? fetch(`/api/routes?q=${encodeURIComponent(q)}`)
-          : Promise.resolve(null),
-      ]);
-      if (stopRes.ok) {
-        const sj = await stopRes.json();
-        setToStopSuggestions(sj.stops ?? []);
-      }
-      if (routeRes && routeRes.ok) {
-        const rj = await routeRes.json();
-        setToRouteSuggestions((rj.routes ?? []).slice(0, 6));
-      } else {
-        setToRouteSuggestions([]);
-      }
-    }, 180);
-    return () => clearTimeout(t);
+    }, 150);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
   }, [toQuery, fromQuery, fromStopId, selectedDistrict]);
 
   const loadTripDetail = useCallback(
@@ -1108,7 +1223,8 @@ export function MobileTransitApp({
       boardId?: string,
       destId?: string,
       serviceDateOverride?: string,
-      coordOverride?: { lat: number; lng: number }
+      coordOverride?: { lat: number; lng: number },
+      pushHistory = true
     ) => {
       setLoadingTrip(true);
       setTripError(null);
@@ -1134,13 +1250,14 @@ export function MobileTransitApp({
           boardId ?? data.boardingArrival?.stop?.stopId ?? data.stops[0]?.stopId
         );
         setDestinationStopId(destId ?? data.stops[data.stops.length - 1]?.stopId);
+        if (pushHistory) pushNavLayer("trip");
       } catch (err) {
         setTripError((err as Error).message);
       } finally {
         setLoadingTrip(false);
       }
     },
-    [travelDate, userLat, userLng, getEffectiveRefIso]
+    [travelDate, userLat, userLng, getEffectiveRefIso, pushNavLayer]
   );
 
   const openBusRouteById = useCallback(
@@ -1153,12 +1270,13 @@ export function MobileTransitApp({
       if (res.ok) {
         const json = await res.json();
         setSelectedRouteInfo(json);
+        pushNavLayer("search");
         if (json.trips?.[0]) {
-          await loadTripDetail(json.trips[0].tripId);
+          await loadTripDetail(json.trips[0].tripId, undefined, undefined, undefined, undefined, false);
         }
       }
     },
-    [loadTripDetail]
+    [loadTripDetail, pushNavLayer]
   );
 
   const runTripSearch = useCallback(
@@ -1227,6 +1345,8 @@ export function MobileTransitApp({
         if (!res.ok) throw new Error("Bus search failed.");
         const data: RouteSearchResponse = await res.json();
         setSearchResult(data);
+        setSearchingTrips(false);
+        pushNavLayer("search");
         if (data.status === "success" && (data.matches.length > 0 || (data.transferMatches?.length ?? 0) > 0)) {
           saveRecentSearch({
             origin: data.originResolved ? formatStopWithDistrict(data.originResolved) : oq,
@@ -1237,7 +1357,7 @@ export function MobileTransitApp({
           });
         }
 
-        // Fetch Google Transit fallback ONLY if no direct OR transfer bus matched
+        // Fetch Google Transit fallback ONLY if no direct OR transfer bus matched (non-blocking for main UI)
         if (
           data.status !== "success" ||
           (data.matches.length === 0 && (data.transferMatches?.length ?? 0) === 0)
@@ -1257,13 +1377,14 @@ export function MobileTransitApp({
             gtSp.set("destLat", String(data.destinationResolved.lat));
             gtSp.set("destLng", String(data.destinationResolved.lng));
           }
-          const gtRes = await fetch(`/api/google-transit?${gtSp.toString()}`).catch(() => null);
-          if (gtRes && gtRes.ok) {
-            const gtJson = await gtRes.json().catch(() => ({}));
-            if (gtJson.configured && Array.isArray(gtJson.routes)) {
-              setGoogleTransitRoutes(gtJson.routes);
-            }
-          }
+          void fetch(`/api/google-transit?${gtSp.toString()}`)
+            .then((gtRes) => (gtRes.ok ? gtRes.json() : null))
+            .then((gtJson) => {
+              if (gtJson?.configured && Array.isArray(gtJson.routes)) {
+                setGoogleTransitRoutes(gtJson.routes);
+              }
+            })
+            .catch(() => {});
         }
 
         if (data.status === "success" && data.matches.length > 0) {
@@ -1277,12 +1398,13 @@ export function MobileTransitApp({
           );
           if (upcomingFirst) {
             const first = upcomingFirst.match;
-            await loadTripDetail(
+            void loadTripDetail(
               first.trip.tripId,
               first.originStop.stopId,
               first.destinationStop.stopId,
               first.serviceDate,
-              { lat: effLat, lng: effLng }
+              { lat: effLat, lng: effLng },
+              false
             );
           } else {
             setTripDetail(null);
@@ -1317,6 +1439,7 @@ export function MobileTransitApp({
       customTime,
       getEffectiveRefIso,
       loadTripDetail,
+      pushNavLayer,
       saveRecentSearch,
     ]
   );
@@ -1348,7 +1471,19 @@ export function MobileTransitApp({
     void fetchNearby(preset.lat, preset.lng, null, false);
   };
 
-  const handleClearDestination = () => {
+  const handleBackFromTrip = useCallback(() => {
+    setTripDetail(null);
+    setSelectedTransfer(null);
+    if (navStackRef.current[navStackRef.current.length - 1] === "trip") {
+      try {
+        window.history.back();
+      } catch {
+        navStackRef.current.pop();
+      }
+    }
+  }, []);
+
+  const handleClearDestination = useCallback(() => {
     setToQuery("");
     setToStopId(undefined);
     setSearchResult(null);
@@ -1357,7 +1492,14 @@ export function MobileTransitApp({
     setSelectedRouteInfo(null);
     setTripDetail(null);
     setGoogleTransitRoutes([]);
-  };
+    if (navStackRef.current[navStackRef.current.length - 1] === "search") {
+      try {
+        window.history.back();
+      } catch {
+        navStackRef.current.pop();
+      }
+    }
+  }, []);
 
   const uniqueNearbyStops = useMemo(() => {
     const list = nearbyData?.nearbyStops ?? [];
@@ -1638,12 +1780,12 @@ export function MobileTransitApp({
           {/* Unified From -> To / Bus No. Search Card */}
           <section className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-sm space-y-2.5">
             {/* Row 1: Location Context (Near Me + District + EN/தமிழ் Toggle) */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => requestGpsLocation()}
                 disabled={locatingGps}
-                className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold shadow-xs transition disabled:opacity-60 cursor-pointer ${
+                className={`inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 sm:px-3 text-xs font-bold shadow-xs transition disabled:opacity-60 cursor-pointer ${
                   usingLiveLocation
                     ? "bg-blue-600 text-white"
                     : "border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100"
@@ -1667,7 +1809,7 @@ export function MobileTransitApp({
                     );
                     if (found) handleSelectDistrict(found);
                   }}
-                  className="h-9 w-full appearance-none truncate rounded-xl border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-bold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none cursor-pointer"
+                  className="h-9 w-full appearance-none truncate rounded-xl border border-slate-200 bg-slate-50 pl-2.5 sm:pl-3 pr-7 text-xs font-bold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none cursor-pointer"
                 >
                   {ALL_TN_DISTRICTS.map((h) => (
                     <option key={h.district} value={h.district}>
@@ -1678,7 +1820,7 @@ export function MobileTransitApp({
                     <option value={selectedDistrict}>{selectedDistrict}</option>
                   )}
                 </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
+                <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
               </div>
 
               <div
@@ -1689,7 +1831,7 @@ export function MobileTransitApp({
                 <button
                   type="button"
                   onClick={() => changeUiLang("en")}
-                  className={`rounded-lg px-2 py-1 transition cursor-pointer ${
+                  className={`rounded-lg px-2 py-1 whitespace-nowrap transition cursor-pointer ${
                     uiLang === "en" ? "bg-slate-900 text-white" : "text-slate-600"
                   }`}
                 >
@@ -1698,7 +1840,7 @@ export function MobileTransitApp({
                 <button
                   type="button"
                   onClick={() => changeUiLang("ta")}
-                  className={`rounded-lg px-2 py-1 transition cursor-pointer ${
+                  className={`rounded-lg px-2 py-1 whitespace-nowrap transition cursor-pointer ${
                     uiLang === "ta" ? "bg-slate-900 text-white" : "text-slate-600"
                   }`}
                 >
@@ -2036,7 +2178,7 @@ export function MobileTransitApp({
               <button
                 type="submit"
                 disabled={searchingTrips || (!toQuery.trim() && !toStopId)}
-                className={`flex h-10 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition ${
+                className={`flex h-10 w-full items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-bold transition ${
                   !toQuery.trim() && !toStopId
                     ? "border border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed"
                     : "bg-blue-600 text-white shadow-xs hover:bg-blue-700 cursor-pointer"
@@ -2047,7 +2189,7 @@ export function MobileTransitApp({
                 ) : (
                   <Search className="h-4 w-4 shrink-0" />
                 )}
-                <span>
+                <span className="truncate">
                   {searchingTrips
                     ? t.findingBuses
                     : !toQuery.trim() && !toStopId
@@ -2292,9 +2434,20 @@ export function MobileTransitApp({
             <section className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <span className="text-xs font-bold text-slate-600">
-                  {filteredMatchesData.items.length}{" "}
-                  {filteredMatchesData.items.length === 1 ? "Bus" : "Buses"} Found
-                  {useCustomTime ? ` (from ${customTime})` : travelDate === toLocalYmd(new Date(realNowMs)) ? " (upcoming)" : ""}
+                  {uiLang === "ta"
+                    ? `${filteredMatchesData.items.length} பேருந்துகள் கிடைத்தன`
+                    : `${filteredMatchesData.items.length} ${
+                        filteredMatchesData.items.length === 1 ? "Bus" : "Buses"
+                      } Found`}
+                  {useCustomTime
+                    ? uiLang === "ta"
+                      ? ` (${customTime} முதல்)`
+                      : ` (from ${customTime})`
+                    : travelDate === toLocalYmd(new Date(realNowMs))
+                      ? uiLang === "ta"
+                        ? " (அடுத்து வரும்)"
+                        : " (upcoming)"
+                      : ""}
                 </span>
                 <div className="flex items-center gap-3">
                   {filteredMatchesData.hiddenPastCount > 0 && !useCustomTime && (
@@ -2304,16 +2457,21 @@ export function MobileTransitApp({
                       className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 underline cursor-pointer"
                     >
                       {showEarlierDeparted
-                        ? "Hide departed"
-                        : `Show ${filteredMatchesData.hiddenPastCount} departed`}
+                        ? uiLang === "ta"
+                          ? "சென்றவற்றை மறை"
+                          : "Hide departed"
+                        : uiLang === "ta"
+                          ? `சென்ற ${filteredMatchesData.hiddenPastCount} காட்டு`
+                          : `Show ${filteredMatchesData.hiddenPastCount} departed`}
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={handleClearDestination}
-                    className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
                   >
-                    Back to nearby
+                    <ArrowLeft className="h-3 w-3" />
+                    <span>{uiLang === "ta" ? t.busesNearYou : "Back to nearby"}</span>
                   </button>
                 </div>
               </div>
@@ -2321,11 +2479,17 @@ export function MobileTransitApp({
                 (searchResult.transferMatches?.length ?? 0) === 0 && (
                   <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-600 space-y-2">
                     <p>
-                      No direct buses scheduled after{" "}
-                      <span className="font-semibold">
-                        {useCustomTime ? customTime : "current time"}
-                      </span>{" "}
-                      on {travelDate}.
+                      {uiLang === "ta"
+                        ? `${travelDate} அன்று ${useCustomTime ? customTime : "இப்போது"}க்குப் பிறகு நேரடிப் பேருந்துகள் இல்லை.`
+                        : (
+                          <>
+                            No direct buses scheduled after{" "}
+                            <span className="font-semibold">
+                              {useCustomTime ? customTime : "current time"}
+                            </span>{" "}
+                            on {travelDate}.
+                          </>
+                        )}
                     </p>
                     {filteredMatchesData.hiddenPastCount > 0 && !useCustomTime && (
                       <button
@@ -2333,7 +2497,9 @@ export function MobileTransitApp({
                         onClick={() => setShowEarlierDeparted(true)}
                         className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                       >
-                        Show {filteredMatchesData.hiddenPastCount} departed buses today
+                        {uiLang === "ta"
+                          ? `இன்று சென்ற ${filteredMatchesData.hiddenPastCount} பேருந்துகளைக் காட்டு`
+                          : `Show ${filteredMatchesData.hiddenPastCount} departed buses today`}
                       </button>
                     )}
                   </div>
@@ -2626,7 +2792,7 @@ export function MobileTransitApp({
                 onToggleSave={(item) => toggleSaveRoute(item)}
                 onBack={
                   !searchResult && !selectedRouteInfo
-                    ? () => setTripDetail(null)
+                    ? handleBackFromTrip
                     : undefined
                 }
                 onSelectBoardingStop={(stopId) =>
@@ -2634,7 +2800,9 @@ export function MobileTransitApp({
                     tripDetail.trip.tripId,
                     stopId,
                     destinationStopId,
-                    tripDetail.serviceDate
+                    tripDetail.serviceDate,
+                    undefined,
+                    false
                   )
                 }
                 onReportIssue={(detailToReport) => {
@@ -2659,10 +2827,10 @@ export function MobileTransitApp({
           {!searchResult && !selectedRouteInfo && !tripDetail && !loadingTrip && (
             <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    {t.busesNearYou}
-                    <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                <div className="min-w-0">
+                  <h2 className="flex items-center gap-1.5 whitespace-nowrap text-[13px] sm:text-sm font-bold text-slate-900">
+                    <span className="truncate">{t.busesNearYou}</span>
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
                       {nearbyBusesModel.length}
                     </span>
                   </h2>
@@ -2681,17 +2849,17 @@ export function MobileTransitApp({
                   value={nearbyBusFilter}
                   onChange={(e) => setNearbyBusFilter(e.target.value)}
                   placeholder={t.filterBusPlaceholder}
-                  className="w-28 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+                  className="w-24 sm:w-28 shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
                 />
               </div>
 
               {/* Sort Chips + Nearby Stops Filter Pills (Deduplicated & Crisp) */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-0.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-0.5">
                   <button
                     type="button"
                     onClick={() => setNearbySort("soonest")}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
+                    className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
                       nearbySort === "soonest"
                         ? "bg-slate-900 text-white"
                         : "text-slate-600 hover:text-slate-900"
@@ -2702,7 +2870,7 @@ export function MobileTransitApp({
                   <button
                     type="button"
                     onClick={() => setNearbySort("walk")}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
+                    className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
                       nearbySort === "walk"
                         ? "bg-slate-900 text-white"
                         : "text-slate-600 hover:text-slate-900"
@@ -2711,8 +2879,8 @@ export function MobileTransitApp({
                     {t.nearestWalk}
                   </button>
                 </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
-                  <Clock className="h-3 w-3 text-slate-400" />
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px] sm:text-[11px] font-medium text-slate-500">
+                  <Clock className="h-3 w-3 shrink-0 text-slate-400" />
                   <span>{t.scheduled}</span>
                 </span>
               </div>
@@ -2961,7 +3129,7 @@ export function MobileTransitApp({
 
       <ReportBusModal
         open={reportModalOpen}
-        onClose={() => setReportModalOpen(false)}
+        onClose={closeReportModal}
         lang={uiLang}
         defaultDistrict={selectedDistrict}
         defaultCategory={reportPrefill.category}
@@ -3256,9 +3424,13 @@ function VisualTripSheet({
       : null;
   const rideDurationLabel =
     rideMins != null
-      ? rideMins >= 60
-        ? `${Math.floor(rideMins / 60)}h ${rideMins % 60}m ${t.rideWord}`
-        : `${rideMins} min ${t.rideWord}`
+      ? lang === "ta"
+        ? rideMins >= 60
+          ? `${Math.floor(rideMins / 60)}ம ${rideMins % 60}நி ${t.rideWord}`
+          : `${rideMins} நிமி. ${t.rideWord}`
+        : rideMins >= 60
+          ? `${Math.floor(rideMins / 60)}h ${rideMins % 60}m ${t.rideWord}`
+          : `${rideMins} min ${t.rideWord}`
       : `${Math.max(1, destIdx - boardIdx)} ${t.stopsShort}`;
 
   const minsUntil =
@@ -3465,15 +3637,15 @@ function VisualTripSheet({
         </div>
 
         {/* 3 Equal Honest Summary Cards: Bus at your stop / Walk to stop / Reach destination */}
-        <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2">
-            <div className="text-[11px] font-semibold text-slate-500 leading-tight">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+          <div className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-slate-50 px-2 sm:px-2.5 py-2">
+            <div className="truncate text-[10px] sm:text-[11px] font-semibold text-slate-500 leading-tight">
               {t.arrives}
             </div>
             <div className="mt-0.5 font-mono text-[15px] font-extrabold text-slate-900 tabular-nums">
               {boardTime}
             </div>
-            <div className="text-[11px] font-semibold text-emerald-700">
+            <div className="truncate text-[10px] sm:text-[11px] font-semibold text-emerald-700">
               {minsUntil != null && minsUntil >= 0 && minsUntil <= 180
                 ? minsUntil === 0
                   ? t.dueNow
@@ -3482,8 +3654,8 @@ function VisualTripSheet({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2">
-            <div className="text-[11px] font-semibold text-slate-500 leading-tight">
+          <div className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-slate-50 px-2 sm:px-2.5 py-2">
+            <div className="truncate text-[10px] sm:text-[11px] font-semibold text-slate-500 leading-tight">
               {t.walk}
             </div>
             <div className="mt-0.5 text-[15px] font-extrabold text-slate-900 tabular-nums">
@@ -3493,32 +3665,34 @@ function VisualTripSheet({
                   : `${walkMinutes} min`
                 : "—"}
             </div>
-            <div className="flex items-center gap-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px]">
               {walkMeters != null && (
-                <span className="text-slate-500">{walkMeters} m</span>
+                <span className="whitespace-nowrap text-slate-500">
+                  {walkMeters} {lang === "ta" ? "மீ" : "m"}
+                </span>
               )}
               {boardStopObj?.stop.lat != null && boardStopObj?.stop.lng != null && (
                 <a
                   href={`https://www.google.com/maps/dir/?api=1&destination=${boardStopObj.stop.lat},${boardStopObj.stop.lng}&travelmode=walking`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-0.5 font-bold text-blue-600 hover:underline"
+                  className="inline-flex items-center gap-0.5 whitespace-nowrap font-bold text-blue-600 hover:underline"
                 >
                   <span>{t.directions}</span>
-                  <ExternalLink className="h-2.5 w-2.5" />
+                  <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                 </a>
               )}
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2">
-            <div className="truncate text-[11px] font-semibold text-slate-500 leading-tight">
-              {t.reach} {shortDestTitle}
+          <div className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-slate-50 px-2 sm:px-2.5 py-2">
+            <div className="truncate text-[10px] sm:text-[11px] font-semibold text-slate-500 leading-tight">
+              {lang === "ta" ? t.reach : `${t.reach} ${shortDestTitle}`}
             </div>
             <div className="mt-0.5 font-mono text-[15px] font-extrabold text-slate-900 tabular-nums">
               {destTime}
             </div>
-            <div className="truncate text-[11px] font-medium text-slate-600">
+            <div className="truncate text-[10px] sm:text-[11px] font-medium text-slate-600">
               {rideDurationLabel}
             </div>
           </div>
@@ -3596,7 +3770,7 @@ function VisualTripSheet({
                         {locStep.title}
                       </span>
                       {locStep.timeLabel && (
-                        <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-blue-700 border border-slate-200">
+                        <span className="shrink-0 whitespace-nowrap rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-blue-700 border border-slate-200">
                           {locStep.timeLabel}
                         </span>
                       )}
@@ -3857,7 +4031,7 @@ function VisualTripSheet({
                 isSaved ? "fill-blue-600 text-blue-600" : ""
               }`}
             />
-            <span>{isSaved ? t.savedRoute : t.saveRoute}</span>
+            <span className="truncate">{isSaved ? t.savedRoute : t.saveRoute}</span>
           </button>
         </div>
 

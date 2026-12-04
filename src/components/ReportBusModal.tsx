@@ -63,7 +63,7 @@ const MODAL_TEXT = {
     busNumberLabel: "பேருந்து எண் / குறியீடு",
     busNumberPlaceholder: "எ.கா., 21G, 10, TNSTC",
     fromStopLabel: "புறப்படும் நிறுத்தம் / நிலையம்",
-    fromStopPlaceholder: "தொடங்கும் பேருந்து நிலையம் / நிறுத்தம்",
+    fromStopPlaceholder: "தொடங்கும் நிறுத்தம்",
     toStopLabel: "சேரும் நிறுத்தம் / இடம்",
     toStopPlaceholder: "சேருமிடம்",
     timingsLabel: "பேருந்து நேரங்கள் (எ.கா., 06:30, 09:15)",

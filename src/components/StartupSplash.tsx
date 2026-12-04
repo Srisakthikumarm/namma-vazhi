@@ -11,8 +11,17 @@ export function StartupSplash({ lang = "en" }: { lang?: "en" | "ta" }) {
   const [phase, setPhase] = useState<"visible" | "fading" | "gone">("visible");
 
   useEffect(() => {
-    const t1 = setTimeout(() => setPhase("fading"), 950);
-    const t2 = setTimeout(() => setPhase("gone"), 1300);
+    try {
+      if (window.sessionStorage.getItem("nv_splash_shown_v1") === "1") {
+        setPhase("gone");
+        return;
+      }
+      window.sessionStorage.setItem("nv_splash_shown_v1", "1");
+    } catch {
+      // Ignore storage errors
+    }
+    const t1 = setTimeout(() => setPhase("fading"), 450);
+    const t2 = setTimeout(() => setPhase("gone"), 680);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
