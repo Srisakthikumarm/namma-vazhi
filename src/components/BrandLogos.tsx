@@ -175,10 +175,49 @@ export function HeaderScheduleBadge() {
           ? "தமிழ்நாடு பேருந்து நேர அட்டவணையின் அடிப்படையில் கணிக்கப்படுகிறது"
           : "Timings and bus positions are calculated from verified Tamil Nadu schedules (not live vehicle GPS)"
       }
-      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+      className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
       {lang === "ta" ? "அட்டவணை நேரம்" : "Schedule-Based"}
     </span>
+  );
+}
+
+export function HeaderLangToggle() {
+  const lang = useSyncedUiLang();
+  const selectLang = (nextLang: "en" | "ta") => {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("nv-lang-request", { detail: { lang: nextLang } })
+      );
+    } catch {
+      // Ignore dispatch errors
+    }
+  };
+  return (
+    <div
+      role="group"
+      aria-label="Language"
+      className="inline-flex h-8 shrink-0 items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold"
+    >
+      <button
+        type="button"
+        onClick={() => selectLang("en")}
+        className={`rounded-lg px-2 py-1 whitespace-nowrap transition cursor-pointer ${
+          lang === "en" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
+        }`}
+      >
+        EN
+      </button>
+      <button
+        type="button"
+        onClick={() => selectLang("ta")}
+        className={`rounded-lg px-2 py-1 whitespace-nowrap transition cursor-pointer ${
+          lang === "ta" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
+        }`}
+      >
+        தமிழ்
+      </button>
+    </div>
   );
 }

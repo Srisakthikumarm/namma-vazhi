@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
-import { HeaderBrandLink, HeaderScheduleBadge } from "@/components/BrandLogos";
+import { HeaderBrandLink, HeaderLangToggle, HeaderScheduleBadge } from "@/components/BrandLogos";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -37,6 +37,7 @@ export default function RootLayout({
 
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <HeaderScheduleBadge />
+              <HeaderLangToggle />
             </div>
           </div>
         </header>

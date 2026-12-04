@@ -138,17 +138,23 @@ function toReadableStopName(raw: string): string {
   // Preserve mixed-case names, convert ALL-CAPS strings into readable Title Case
   const letters = trimmed.replace(/[^A-Za-z]/g, "");
   const isAllCaps = letters.length >= 3 && letters === letters.toUpperCase();
-  if (!isAllCaps) return trimmed;
-  return trimmed
-    .split(/\s+/)
-    .map((word) => {
-      const upper = word.toUpperCase();
-      if (UPPER_ACRONYMS.has(upper) || /^[A-Z](\.[A-Z])+\.?$/.test(upper)) {
-        return upper;
-      }
-      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
-    })
-    .join(" ");
+  const base = !isAllCaps
+    ? trimmed
+    : trimmed
+        .split(/\s+/)
+        .map((word) => {
+          const upper = word.toUpperCase();
+          if (UPPER_ACRONYMS.has(upper) || /^[A-Z](\.[A-Z])+\.?$/.test(upper)) {
+            return upper;
+          }
+          return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+        })
+        .join(" ");
+  return base
+    .replace(/\bM\.?\s*G\.?\s*R\.?\s*/gi, "M.G.R. ")
+    .replace(/\bR\.?\s*S\.?\b/gi, "R.S.")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 function displayPlace(raw: string, lang: "en" | "ta"): string {
@@ -830,6 +836,15 @@ export function MobileTransitApp({
       // Ignore storage errors
     }
   }, []);
+
+  useEffect(() => {
+    const onHeaderLangReq = (evt: Event) => {
+      const next = (evt as CustomEvent<{ lang?: "en" | "ta" }>).detail?.lang;
+      if (next === "en" || next === "ta") changeUiLang(next);
+    };
+    window.addEventListener("nv-lang-request", onHeaderLangReq);
+    return () => window.removeEventListener("nv-lang-request", onHeaderLangReq);
+  }, [changeUiLang]);
 
   const confirmAlwaysTamil = useCallback(() => {
     setUiLang("ta");
@@ -1805,140 +1820,12 @@ export function MobileTransitApp({
               : "order-2 lg:order-1 lg:col-span-5 space-y-3"
           }
         >
-          {/* Unified From -> To / Bus No. Search Card (hidden on mobile while viewing bus details or full list) */}
+          {/* Simplified Journey Search Card: From/To TOPMOST priority, Location + Date/Time cleanly below */}
           <section
             className={`${
               hasActiveMobileTrip || hideMobileChromeForList ? "hidden lg:block " : ""
             }rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-sm space-y-2.5`}
           >
-            {/* Row 1: Location Context (Near Me + District + EN/தமிழ் Toggle) */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => requestGpsLocation()}
-                disabled={locatingGps}
-                className={`inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 sm:px-3 text-xs font-bold shadow-xs transition disabled:opacity-60 cursor-pointer ${
-                  usingLiveLocation
-                    ? "bg-blue-600 text-white"
-                    : "border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100"
-                }`}
-              >
-                {locatingGps ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                ) : (
-                  <LocateFixed className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span>{t.nearMe}</span>
-              </button>
-
-              <div className="relative min-w-0 flex-1">
-                <select
-                  aria-label="Select Tamil Nadu District"
-                  value={selectedDistrict}
-                  onChange={(e) => {
-                    const found = ALL_TN_DISTRICTS.find(
-                      (h) => h.district === e.target.value
-                    );
-                    if (found) handleSelectDistrict(found);
-                  }}
-                  className="h-9 w-full appearance-none truncate rounded-xl border border-slate-200 bg-slate-50 pl-2.5 sm:pl-3 pr-7 text-xs font-bold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none cursor-pointer"
-                >
-                  {ALL_TN_DISTRICTS.map((h) => (
-                    <option key={h.district} value={h.district}>
-                      {uiLang === "ta" ? h.labelTa : h.label}
-                    </option>
-                  ))}
-                  {!ALL_TN_DISTRICTS.some((h) => h.district === selectedDistrict) && (
-                    <option value={selectedDistrict}>{selectedDistrict}</option>
-                  )}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
-              </div>
-
-              <div
-                role="group"
-                aria-label="Language"
-                className="inline-flex h-9 shrink-0 items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold"
-              >
-                <button
-                  type="button"
-                  onClick={() => changeUiLang("en")}
-                  className={`rounded-lg px-2 py-1 whitespace-nowrap transition cursor-pointer ${
-                    uiLang === "en" ? "bg-slate-900 text-white" : "text-slate-600"
-                  }`}
-                >
-                  EN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => changeUiLang("ta")}
-                  className={`rounded-lg px-2 py-1 whitespace-nowrap transition cursor-pointer ${
-                    uiLang === "ta" ? "bg-slate-900 text-white" : "text-slate-600"
-                  }`}
-                >
-                  தமிழ்
-                </button>
-              </div>
-            </div>
-
-            {/* Row 2: Friendly Date + Departure Time Controls */}
-            <div className="grid grid-cols-2 gap-2">
-              <label className="relative flex h-9 items-center justify-between gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-800 focus-within:border-blue-500 focus-within:bg-white cursor-pointer">
-                <span className="inline-flex items-center gap-1.5 truncate">
-                  <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                  <span className="truncate">
-                    {formatFriendlyDate(travelDate, toLocalYmd(new Date(realNowMs)), uiLang)}
-                  </span>
-                </span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                <input
-                  type="date"
-                  aria-label="Travel date"
-                  value={travelDate}
-                  onChange={(e) => setTravelDate(e.target.value)}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                />
-              </label>
-
-              {useCustomTime ? (
-                <div className="flex h-9 items-center justify-between gap-1 rounded-xl border border-blue-500 bg-blue-50/70 px-2.5">
-                  <Clock className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-                  <input
-                    type="time"
-                    aria-label="Custom departure time"
-                    value={customTime}
-                    onChange={(e) => setCustomTime(e.target.value)}
-                    className="w-full min-w-0 bg-transparent font-mono text-xs font-bold text-blue-900 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setUseCustomTime(false)}
-                    aria-label="Reset to current time"
-                    className="rounded-md px-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
-                  >
-                    {t.nowBtn}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setUseCustomTime(true)}
-                  className="flex h-9 items-center justify-between gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-800 hover:border-slate-300 hover:bg-slate-100/70 cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                    <Clock className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                    <span>{t.departNow}</span>
-                  </span>
-                  <span className="text-[10px] font-bold text-blue-600">{t.edit}</span>
-                </button>
-              )}
-            </div>
-
-            {locationNotice && (
-              <p className="text-[11px] font-medium text-slate-500">{locationNotice}</p>
-            )}
-
-            {/* Connected From -> To Route Stack */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1946,6 +1833,7 @@ export function MobileTransitApp({
               }}
               className="space-y-2.5"
             >
+              {/* TOP PRIORITY: Connected From -> To Journey Box */}
               <div className="relative rounded-2xl border border-slate-200 bg-slate-50/70">
                 {/* FROM */}
                 <div className="relative flex items-center px-3 py-2.5 pr-11 focus-within:rounded-t-2xl focus-within:bg-white">
@@ -1963,7 +1851,7 @@ export function MobileTransitApp({
                     placeholder={t.fromPlaceholderDist(selectedDistrict)}
                     className="w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
                   />
-                  {fromQuery && (
+                  {fromQuery ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -1975,6 +1863,26 @@ export function MobileTransitApp({
                       className="rounded-lg p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => requestGpsLocation()}
+                      disabled={locatingGps}
+                      title={t.nearMe}
+                      aria-label={t.nearMe}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
+                        usingLiveLocation
+                          ? "bg-blue-600 text-white"
+                          : "bg-blue-50 text-blue-700 hover:bg-blue-100"
+                      }`}
+                    >
+                      {locatingGps ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <LocateFixed className="h-3 w-3" />
+                      )}
+                      <span className="hidden sm:inline">{t.nearMe}</span>
                     </button>
                   )}
 
@@ -2069,7 +1977,7 @@ export function MobileTransitApp({
 
                 <div className="mx-3 border-t border-slate-200/80" />
 
-                {/* Floating Swap Button centered cleanly on divider */}
+                {/* Floating Swap Button */}
                 <button
                   type="button"
                   title="Swap From and To"
@@ -2207,28 +2115,97 @@ export function MobileTransitApp({
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={searchingTrips || (!toQuery.trim() && !toStopId)}
-                className={`flex h-10 w-full items-center justify-center gap-2 rounded-xl px-3 text-xs sm:text-sm font-bold transition ${
-                  !toQuery.trim() && !toStopId
-                    ? "border border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed"
-                    : "bg-blue-600 text-white shadow-xs hover:bg-blue-700 cursor-pointer"
-                }`}
-              >
-                {searchingTrips ? (
-                  <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-                ) : (
-                  <Search className="h-4 w-4 shrink-0" />
-                )}
-                <span className="truncate">
-                  {searchingTrips
-                    ? t.findingBuses
-                    : !toQuery.trim() && !toStopId
-                      ? t.enterDestHint
-                      : t.findBuses}
-                </span>
-              </button>
+              {/* Compact Bottom Row: Location (Left) · Date & Time (Right) */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <select
+                    aria-label="Select Tamil Nadu District"
+                    value={selectedDistrict}
+                    onChange={(e) => {
+                      const found = ALL_TN_DISTRICTS.find(
+                        (h) => h.district === e.target.value
+                      );
+                      if (found) handleSelectDistrict(found);
+                    }}
+                    className="h-9 w-full appearance-none truncate rounded-xl border border-slate-200 bg-slate-50 pl-2.5 pr-7 text-xs font-bold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none cursor-pointer"
+                  >
+                    {ALL_TN_DISTRICTS.map((h) => (
+                      <option key={h.district} value={h.district}>
+                        {uiLang === "ta" ? h.labelTa : h.label}
+                      </option>
+                    ))}
+                    {!ALL_TN_DISTRICTS.some((h) => h.district === selectedDistrict) && (
+                      <option value={selectedDistrict}>{selectedDistrict}</option>
+                    )}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <label className="relative flex h-9 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-800 focus-within:border-blue-500 focus-within:bg-white cursor-pointer">
+                    <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                    <span className="whitespace-nowrap">
+                      {formatFriendlyDate(travelDate, toLocalYmd(new Date(realNowMs)), uiLang)}
+                    </span>
+                    <input
+                      type="date"
+                      aria-label="Travel date"
+                      value={travelDate}
+                      onChange={(e) => setTravelDate(e.target.value)}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                  </label>
+
+                  {useCustomTime ? (
+                    <div className="flex h-9 items-center gap-1 rounded-xl border border-blue-500 bg-blue-50/70 px-2">
+                      <input
+                        type="time"
+                        aria-label="Custom departure time"
+                        value={customTime}
+                        onChange={(e) => setCustomTime(e.target.value)}
+                        className="w-[74px] bg-transparent font-mono text-xs font-bold text-blue-900 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setUseCustomTime(false)}
+                        aria-label="Reset to current time"
+                        className="rounded-md px-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setUseCustomTime(true)}
+                      className="inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-800 hover:border-slate-300 hover:bg-slate-100/70 cursor-pointer"
+                    >
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                      <span>{t.nowBtn}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {locationNotice && (
+                <p className="text-[11px] font-medium text-slate-500">{locationNotice}</p>
+              )}
+
+              {/* Show crisp Search action button ONLY when user enters a destination (eliminates confusing fake 3rd search bar) */}
+              {(toQuery.trim() || toStopId) && (
+                <button
+                  type="submit"
+                  disabled={searchingTrips}
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 text-xs sm:text-sm font-bold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                >
+                  {searchingTrips ? (
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                  ) : (
+                    <Search className="h-4 w-4 shrink-0" />
+                  )}
+                  <span>{searchingTrips ? t.findingBuses : t.findBuses}</span>
+                </button>
+              )}
             </form>
 
             {/* Quick 1-Tap Recent Searches (Saved Routes now have a dedicated bar right below) */}
@@ -3297,17 +3274,6 @@ export function MobileTransitApp({
                   </p>
                 </div>
 
-                <input
-                  type="text"
-                  value={nearbyBusFilter}
-                  onChange={(e) => setNearbyBusFilter(e.target.value)}
-                  placeholder={t.filterBusPlaceholder}
-                  className="w-24 sm:w-28 shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              {/* Sort Chips + Nearby Stops Filter Pills (Deduplicated & Crisp) */}
-              <div className="flex items-center justify-between gap-1.5">
                 <div className="flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-0.5">
                   <button
                     type="button"
@@ -3332,13 +3298,10 @@ export function MobileTransitApp({
                     {t.nearestWalk}
                   </button>
                 </div>
-                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px] sm:text-[11px] font-medium text-slate-500">
-                  <Clock className="h-3 w-3 shrink-0 text-slate-400" />
-                  <span>{t.scheduled}</span>
-                </span>
               </div>
 
-              {uniqueNearbyStops.length > 0 && (
+              {/* Stop Chips shown only in Full-List mode on Mobile or expanded filter view (keeps Home ultra-clean) */}
+              {hideMobileChromeForList && uniqueNearbyStops.length > 0 && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                   <button
                     type="button"
