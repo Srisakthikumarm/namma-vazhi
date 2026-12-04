@@ -22,6 +22,7 @@ interface TransitMapProps {
     lat: number;
     lng: number;
     label: string;
+    shortLabel?: string;
   } | null;
   onMapClick?: (lat: number, lng: number) => void;
   onStopSelect?: (stopId: string) => void;
@@ -268,11 +269,12 @@ function LeafletTransitMap({
         }
 
         if (estimatedBusPosition) {
+          const busLabel = estimatedBusPosition.shortLabel || "Bus";
           const estIcon = L.divIcon({
             className: "",
-            html: `<div style="background:#059669;color:#fff;font-weight:800;font-size:11px;padding:3px 10px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);white-space:nowrap;">Bus (Est.)</div>`,
-            iconSize: [74, 24],
-            iconAnchor: [37, 12],
+            html: `<div style="background:#059669;color:#fff;font-weight:800;font-size:11px;padding:2px 8px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);white-space:nowrap;">${busLabel}</div>`,
+            iconSize: [52, 22],
+            iconAnchor: [26, 11],
           });
           L.marker([estimatedBusPosition.lat, estimatedBusPosition.lng], {
             icon: estIcon,

@@ -30,6 +30,7 @@ interface GoogleTransitMapProps {
     lat: number;
     lng: number;
     label: string;
+    shortLabel?: string;
   } | null;
   onMapClick?: (lat: number, lng: number) => void;
   onStopSelect?: (stopId: string) => void;
@@ -122,6 +123,9 @@ function RouteAndRadiusOverlay({
   showRadius,
   routeStops,
   secondaryRouteStops,
+  boardingStopId,
+  destinationStopId,
+  estimatedBusPosition,
 }: {
   centerLat: number;
   centerLng: number;
@@ -129,6 +133,14 @@ function RouteAndRadiusOverlay({
   showRadius: boolean;
   routeStops: TripStopWithMeta[];
   secondaryRouteStops: TripStopWithMeta[];
+  boardingStopId: string | null;
+  destinationStopId: string | null;
+  estimatedBusPosition: {
+    lat: number;
+    lng: number;
+    label: string;
+    shortLabel?: string;
+  } | null;
 }) {
   const map = useMap();
   const mapsLib = useMapsLibrary("maps");
@@ -214,7 +226,7 @@ function RouteAndRadiusOverlay({
           }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -263,7 +275,30 @@ function RouteAndRadiusOverlay({
         strokeOpacity: roadPath ? 0.92 : 0.45,
         strokeWeight: 5,
       });
-      for (const p of activePath) bounds.extend(p);
+
+      // Fit focused bounds around user's boarding stop -> destination (plus bus position)
+      // when viewing a single route, instead of zooming out to 20+ distant stops.
+      const boardIdx = boardingStopId
+        ? coordStops.findIndex((s) => s.stopId === boardingStopId)
+        : -1;
+      const destIdx = destinationStopId
+        ? coordStops.findIndex((s) => s.stopId === destinationStopId)
+        : coordStops.length - 1;
+
+      if (coordSecondary.length === 0 && boardIdx >= 0 && destIdx >= boardIdx) {
+        const segment = coordStops.slice(boardIdx, destIdx + 1);
+        for (const s of segment) {
+          bounds.extend({ lat: s.stop.lat!, lng: s.stop.lng! });
+        }
+        if (estimatedBusPosition) {
+          bounds.extend({
+            lat: estimatedBusPosition.lat,
+            lng: estimatedBusPosition.lng,
+          });
+        }
+      } else {
+        for (const p of activePath) bounds.extend(p);
+      }
       hasBounds = true;
     }
 
@@ -288,7 +323,7 @@ function RouteAndRadiusOverlay({
     }
 
     if (hasBounds) {
-      map.fitBounds(bounds, 36);
+      map.fitBounds(bounds, 48);
     } else {
       map.panTo({ lat: centerLat, lng: centerLng });
       map.setZoom(radiusKm <= 5 ? 13 : radiusKm <= 12 ? 12 : 11);
@@ -299,7 +334,7 @@ function RouteAndRadiusOverlay({
       polyline?.setMap(null);
       secondaryPolyline?.setMap(null);
     };
-  }, [map, mapsLib, coreLib, centerLat, centerLng, radiusKm, showRadius, routeStops, secondaryRouteStops, roadPath, secondaryRoadPath]);
+  }, [map, mapsLib, coreLib, centerLat, centerLng, radiusKm, showRadius, routeStops, secondaryRouteStops, roadPath, secondaryRoadPath, boardingStopId, destinationStopId, estimatedBusPosition]);
 
   return null;
 }
@@ -366,6 +401,9 @@ export function GoogleTransitMap({
             showRadius={showRadius}
             routeStops={routeStops}
             secondaryRouteStops={secondaryRouteStops}
+            boardingStopId={boardingStopId}
+            destinationStopId={destinationStopId}
+            estimatedBusPosition={estimatedBusPosition}
           />
 
           {/* User location pin */}
@@ -393,11 +431,10 @@ export function GoogleTransitMap({
                   }}
                 >
                   <div
-                    className={`rounded-full border-2 border-white shadow-sm ${
-                      isSelected
+                    className={`rounded-full border-2 border-white shadow-sm ${isSelected
                         ? "h-4 w-4 bg-blue-600"
                         : "h-3 w-3 bg-slate-800"
-                    }`}
+                      }`}
                   />
                 </AdvancedMarker>
               );
@@ -492,24 +529,37 @@ export function GoogleTransitMap({
           {coordRouteStops.map((s, idx) => {
             const isBoard = s.stopId === boardingStopId;
             const isTransfer = s.stopId === transferStopId;
-            const isDest = s.stopId === destinationStopId;
+            const isDest =
+              s.stopId === destinationStopId ||
+              (!destinationStopId && idx === coordRouteStops.length - 1);
+            const destLabel =
+              s.stop.name.length > 18
+                ? `${s.stop.name.slice(0, 17)}…`
+                : s.stop.name;
             return (
               <AdvancedMarker
                 key={`${s.stopId}-${s.stopSequence}-${idx}`}
                 position={{ lat: s.stop.lat!, lng: s.stop.lng! }}
                 title={`${s.stopSequence}. ${s.stop.name}${isTransfer ? " (Transfer Hub)" : ""}`}
               >
-                <div
-                  className={`rounded-full border-2 border-white shadow-xs ${
-                    isTransfer
-                      ? "h-4 w-4 bg-amber-500 ring-4 ring-amber-400/40"
-                      : isBoard
-                        ? "h-3.5 w-3.5 bg-emerald-600"
-                        : isDest
-                          ? "h-3.5 w-3.5 bg-rose-600"
-                          : "h-2 w-2 bg-slate-600"
-                  }`}
-                />
+                {isBoard ? (
+                  <div className="flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md whitespace-nowrap">
+                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                    <span>Your stop</span>
+                  </div>
+                ) : isDest ? (
+                  <div className="flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md whitespace-nowrap">
+                    <span className="h-1.5 w-1.5 rounded-xs bg-rose-400" />
+                    <span>{destLabel}</span>
+                  </div>
+                ) : (
+                  <div
+                    className={`rounded-full border-2 border-white shadow-xs ${isTransfer
+                        ? "h-4 w-4 bg-amber-500 ring-4 ring-amber-400/40"
+                        : "h-2 w-2 bg-slate-600"
+                      }`}
+                  />
+                )}
               </AdvancedMarker>
             );
           })}
@@ -520,10 +570,10 @@ export function GoogleTransitMap({
                 lat: estimatedBusPosition.lat,
                 lng: estimatedBusPosition.lng,
               }}
-              title="Estimated Bus Position"
+              title={estimatedBusPosition.label}
             >
-              <div className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white border-2 border-white shadow-md">
-                Bus (Est.)
+              <div className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white border-2 border-white shadow-md whitespace-nowrap">
+                {estimatedBusPosition.shortLabel || "Bus"}
               </div>
             </AdvancedMarker>
           )}
@@ -537,11 +587,10 @@ export function GoogleTransitMap({
               key={km}
               type="button"
               onClick={() => onRadiusChange(km)}
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
-                radiusKm === km
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${radiusKm === km
                   ? "bg-slate-900 text-white"
                   : "text-slate-600 hover:bg-slate-100"
-              }`}
+                }`}
             >
               {km} km
             </button>
