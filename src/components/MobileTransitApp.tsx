@@ -541,18 +541,34 @@ interface SavedRouteItem {
 
 const RECENT_SEARCHES_KEY = "nv_recent_searches_v1";
 const SAVED_ROUTES_KEY = "nv_saved_routes_v1";
+const PERSISTENT_LANG_KEY = "nv_ui_lang_v1";
+const LANG_CONFIRMED_KEY = "nv_ui_lang_confirmed_v1";
+const SESSION_LANG_KEY = "nv_ui_lang_session_v1";
+const SESSION_LANG_ANSWERED_KEY = "nv_ui_lang_answered_v1";
+const LANG_COOKIE_NAME = "nv_ui_lang";
+
+function setLangCookie(lang: "en" | "ta") {
+  try {
+    document.cookie = `${LANG_COOKIE_NAME}=${lang}; path=/; max-age=31536000; SameSite=Lax`;
+  } catch {
+    // Ignore cookie errors
+  }
+}
 
 interface MobileTransitAppProps {
   defaultDate: string;
   defaultTime: string;
+  initialLang?: "en" | "ta";
 }
 
 export function MobileTransitApp({
   defaultDate,
   defaultTime,
+  initialLang = "en",
 }: MobileTransitAppProps) {
   const router = useRouter();
-  const [uiLang, setUiLang] = useState<"en" | "ta">("en");
+  const [uiLang, setUiLang] = useState<"en" | "ta">(initialLang);
+  const [showTamilDefaultPrompt, setShowTamilDefaultPrompt] = useState(false);
   const t = UI_TEXT[uiLang];
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>([]);
   const [savedRoutes, setSavedRoutes] = useState<SavedRouteItem[]>([]);
@@ -577,8 +593,30 @@ export function MobileTransitApp({
 
   useEffect(() => {
     try {
-      const savedLang = window.localStorage.getItem("nv_ui_lang_v1");
-      if (savedLang === "ta" || savedLang === "en") setUiLang(savedLang);
+      const sessionLang = window.sessionStorage.getItem(SESSION_LANG_KEY);
+      const confirmedAlwaysTa =
+        window.localStorage.getItem(LANG_CONFIRMED_KEY) === "1" &&
+        window.localStorage.getItem(PERSISTENT_LANG_KEY) === "ta";
+
+      if (sessionLang === "ta" || sessionLang === "en") {
+        setUiLang(sessionLang);
+        if (
+          sessionLang === "ta" &&
+          !confirmedAlwaysTa &&
+          window.sessionStorage.getItem(SESSION_LANG_ANSWERED_KEY) !== "1"
+        ) {
+          setShowTamilDefaultPrompt(true);
+        }
+      } else if (confirmedAlwaysTa) {
+        setUiLang("ta");
+        setLangCookie("ta");
+      } else {
+        window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
+        setLangCookie("en");
+        setUiLang("en");
+      }
+      window.dispatchEvent(new Event("nv-lang-change"));
+
       const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
@@ -594,14 +632,77 @@ export function MobileTransitApp({
     }
   }, []);
 
+  useEffect(() => {
+    document.documentElement.lang = uiLang;
+    document.title =
+      uiLang === "ta"
+        ? "நம்ம வழி · தமிழ்நாடு நேரடி பேருந்து வழித்தடங்கள், நிறுத்தங்கள் & நேரங்கள்"
+        : "Namma Vazhi · Tamil Nadu Live Bus Routes, Stops & Timings";
+  }, [uiLang]);
+
   const changeUiLang = useCallback((nextLang: "en" | "ta") => {
     setUiLang(nextLang);
     try {
-      window.localStorage.setItem("nv_ui_lang_v1", nextLang);
+      if (nextLang === "en") {
+        window.sessionStorage.removeItem(SESSION_LANG_KEY);
+        window.sessionStorage.removeItem(SESSION_LANG_ANSWERED_KEY);
+        window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
+        window.localStorage.removeItem(LANG_CONFIRMED_KEY);
+        setLangCookie("en");
+        setShowTamilDefaultPrompt(false);
+      } else {
+        const confirmedAlwaysTa =
+          window.localStorage.getItem(LANG_CONFIRMED_KEY) === "1" &&
+          window.localStorage.getItem(PERSISTENT_LANG_KEY) === "ta";
+        window.sessionStorage.setItem(SESSION_LANG_KEY, "ta");
+        if (!confirmedAlwaysTa) {
+          window.sessionStorage.removeItem(SESSION_LANG_ANSWERED_KEY);
+          setShowTamilDefaultPrompt(true);
+        } else {
+          setShowTamilDefaultPrompt(false);
+        }
+      }
       window.dispatchEvent(new Event("nv-lang-change"));
     } catch {
       // Ignore storage errors
     }
+  }, []);
+
+  const confirmAlwaysTamil = useCallback(() => {
+    try {
+      window.localStorage.setItem(PERSISTENT_LANG_KEY, "ta");
+      window.localStorage.setItem(LANG_CONFIRMED_KEY, "1");
+      setLangCookie("ta");
+      window.sessionStorage.removeItem(SESSION_LANG_KEY);
+      window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
+      window.dispatchEvent(new Event("nv-lang-change"));
+    } catch {
+      // Ignore storage errors
+    }
+    setShowTamilDefaultPrompt(false);
+  }, []);
+
+  const keepTamilOnlyThisVisit = useCallback(() => {
+    try {
+      window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
+      window.localStorage.removeItem(LANG_CONFIRMED_KEY);
+      setLangCookie("en");
+      window.sessionStorage.setItem(SESSION_LANG_KEY, "ta");
+      window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
+      window.dispatchEvent(new Event("nv-lang-change"));
+    } catch {
+      // Ignore storage errors
+    }
+    setShowTamilDefaultPrompt(false);
+  }, []);
+
+  const dismissTamilPrompt = useCallback(() => {
+    try {
+      window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
+    } catch {
+      // Ignore storage errors
+    }
+    setShowTamilDefaultPrompt(false);
   }, []);
 
   const toggleSaveRoute = useCallback((item: SavedRouteItem) => {
@@ -1910,6 +2011,49 @@ export function MobileTransitApp({
                 </div>
               )}
           </section>
+
+          {uiLang === "ta" && showTamilDefaultPrompt && (
+            <section
+              role="region"
+              aria-label="தமிழ் மொழி விருப்பம்"
+              className="rounded-2xl border border-blue-200 bg-blue-50/90 p-3 shadow-xs space-y-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900">
+                    அடுத்த முறையும் தமிழிலேயே திறக்கவா?
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    நீங்கள் மீண்டும் வரும்போது தமிழ் இயல்பாக இருக்க வேண்டுமா?
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissTamilPrompt}
+                  aria-label="மூடு"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-blue-100 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={confirmAlwaysTamil}
+                  className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 cursor-pointer"
+                >
+                  ஆம், எப்போதும் தமிழ்
+                </button>
+                <button
+                  type="button"
+                  onClick={keepTamilOnlyThisVisit}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  இல்லை, இப்போது மட்டும்
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* Dedicated Saved Routes Section (always easy to spot & manage on Home) */}
           {savedRoutes.length > 0 &&

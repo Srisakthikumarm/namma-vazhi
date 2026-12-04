@@ -8,8 +8,15 @@ function useSyncedUiLang(): "en" | "ta" {
   useEffect(() => {
     const sync = () => {
       try {
-        const stored = window.localStorage.getItem("nv_ui_lang_v1");
-        setLang(stored === "ta" ? "ta" : "en");
+        const sessionLang = window.sessionStorage.getItem("nv_ui_lang_session_v1");
+        if (sessionLang === "ta" || sessionLang === "en") {
+          setLang(sessionLang);
+          return;
+        }
+        const confirmedTa =
+          window.localStorage.getItem("nv_ui_lang_confirmed_v1") === "1" &&
+          window.localStorage.getItem("nv_ui_lang_v1") === "ta";
+        setLang(confirmedTa ? "ta" : "en");
       } catch {
         // Ignore storage errors
       }
