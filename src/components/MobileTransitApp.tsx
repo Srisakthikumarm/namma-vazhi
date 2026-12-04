@@ -260,22 +260,34 @@ function localizeStepForDisplay(
   return { title, detail, timeLabel };
 }
 
+const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const TA_MONTHS = ["ஜன.", "பிப்.", "மார்.", "ஏப்.", "மே", "ஜூன்", "ஜூலை", "ஆக.", "செப்.", "அக்.", "நவ.", "டிச."];
+const EN_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const TA_WEEKDAYS = ["ஞாயி", "திங்", "செவ்", "புத", "வியா", "வெள்", "சனி"];
+
+function parseYmdUtcMs(ymd: string): { utcMs: number; day: number; monthIdx: number; weekday: number } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const monthIdx = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  if (monthIdx < 0 || monthIdx > 11 || day < 1 || day > 31) return null;
+  const utcMs = Date.UTC(year, monthIdx, day);
+  const weekday = new Date(utcMs).getUTCDay();
+  return { utcMs, day, monthIdx, weekday };
+}
+
 function formatFriendlyDate(ymd: string, todayYmd: string, lang: "en" | "ta"): string {
-  const dt = new Date(`${ymd}T00:00:00+05:30`);
-  if (Number.isNaN(dt.getTime())) return ymd;
-  const shortMonth = dt.toLocaleDateString(lang === "ta" ? "ta-IN" : "en-IN", {
-    day: "numeric",
-    month: "short",
-  });
-  const todayDt = new Date(`${todayYmd}T00:00:00+05:30`);
-  const diffDays = Math.round((dt.getTime() - todayDt.getTime()) / 86_400_000);
-  if (diffDays === 0) return lang === "ta" ? `இன்று, ${shortMonth}` : `Today, ${shortMonth}`;
-  if (diffDays === 1) return lang === "ta" ? `நாளை, ${shortMonth}` : `Tomorrow, ${shortMonth}`;
-  return dt.toLocaleDateString(lang === "ta" ? "ta-IN" : "en-IN", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
+  const parsed = parseYmdUtcMs(ymd);
+  const parsedToday = parseYmdUtcMs(todayYmd);
+  if (!parsed || !parsedToday) return ymd;
+  const monthLabel = lang === "ta" ? TA_MONTHS[parsed.monthIdx] : EN_MONTHS[parsed.monthIdx];
+  const shortDate = `${parsed.day} ${monthLabel}`;
+  const diffDays = Math.round((parsed.utcMs - parsedToday.utcMs) / 86_400_000);
+  if (diffDays === 0) return lang === "ta" ? `இன்று, ${shortDate}` : `Today, ${shortDate}`;
+  if (diffDays === 1) return lang === "ta" ? `நாளை, ${shortDate}` : `Tomorrow, ${shortDate}`;
+  const weekdayLabel = lang === "ta" ? TA_WEEKDAYS[parsed.weekday] : EN_WEEKDAYS[parsed.weekday];
+  return `${weekdayLabel}, ${shortDate}`;
 }
 
 const UI_TEXT = {
@@ -545,6 +557,7 @@ const PERSISTENT_LANG_KEY = "nv_ui_lang_v1";
 const LANG_CONFIRMED_KEY = "nv_ui_lang_confirmed_v1";
 const SESSION_LANG_KEY = "nv_ui_lang_session_v1";
 const SESSION_LANG_ANSWERED_KEY = "nv_ui_lang_answered_v1";
+const LEFT_IN_TAMIL_KEY = "nv_left_in_tamil_v1";
 const LANG_COOKIE_NAME = "nv_ui_lang";
 
 function setLangCookie(lang: "en" | "ta") {
@@ -569,6 +582,7 @@ export function MobileTransitApp({
   const router = useRouter();
   const [uiLang, setUiLang] = useState<"en" | "ta">(initialLang);
   const [showTamilDefaultPrompt, setShowTamilDefaultPrompt] = useState(false);
+  const [tamilPromptMode, setTamilPromptMode] = useState<"in_session" | "on_return">("on_return");
   const t = UI_TEXT[uiLang];
   const [recentSearches, setRecentSearches] = useState<RecentSearchItem[]>([]);
   const [savedRoutes, setSavedRoutes] = useState<SavedRouteItem[]>([]);
@@ -592,28 +606,37 @@ export function MobileTransitApp({
   const footerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    let returnPromptTimer: ReturnType<typeof setTimeout> | null = null;
     try {
       const sessionLang = window.sessionStorage.getItem(SESSION_LANG_KEY);
       const confirmedAlwaysTa =
         window.localStorage.getItem(LANG_CONFIRMED_KEY) === "1" &&
         window.localStorage.getItem(PERSISTENT_LANG_KEY) === "ta";
+      const leftInTamilBefore = window.localStorage.getItem(LEFT_IN_TAMIL_KEY) === "1";
 
       if (sessionLang === "ta" || sessionLang === "en") {
         setUiLang(sessionLang);
         if (
           sessionLang === "ta" &&
           !confirmedAlwaysTa &&
+          leftInTamilBefore &&
           window.sessionStorage.getItem(SESSION_LANG_ANSWERED_KEY) !== "1"
         ) {
-          setShowTamilDefaultPrompt(true);
+          setTamilPromptMode("in_session");
+          returnPromptTimer = setTimeout(() => setShowTamilDefaultPrompt(true), 1350);
         }
       } else if (confirmedAlwaysTa) {
+        window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
         setUiLang("ta");
         setLangCookie("ta");
       } else {
         window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
         setLangCookie("en");
         setUiLang("en");
+        if (leftInTamilBefore) {
+          setTamilPromptMode("on_return");
+          returnPromptTimer = setTimeout(() => setShowTamilDefaultPrompt(true), 1350);
+        }
       }
       window.dispatchEvent(new Event("nv-lang-change"));
 
@@ -630,6 +653,9 @@ export function MobileTransitApp({
     } catch {
       // Ignore storage errors in private browsing
     }
+    return () => {
+      if (returnPromptTimer) clearTimeout(returnPromptTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -640,27 +666,77 @@ export function MobileTransitApp({
         : "Namma Vazhi · Tamil Nadu Live Bus Routes, Stops & Timings";
   }, [uiLang]);
 
+  useEffect(() => {
+    const isUnconfirmedTamil = () => {
+      try {
+        if (uiLang !== "ta") return false;
+        const confirmedAlwaysTa =
+          window.localStorage.getItem(LANG_CONFIRMED_KEY) === "1" &&
+          window.localStorage.getItem(PERSISTENT_LANG_KEY) === "ta";
+        if (confirmedAlwaysTa) return false;
+        return window.sessionStorage.getItem(SESSION_LANG_ANSWERED_KEY) !== "1";
+      } catch {
+        return false;
+      }
+    };
+
+    const markLeftInTamil = () => {
+      if (!isUnconfirmedTamil()) return;
+      try {
+        window.localStorage.setItem(LEFT_IN_TAMIL_KEY, "1");
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        markLeftInTamil();
+      } else if (document.visibilityState === "visible" && isUnconfirmedTamil()) {
+        try {
+          if (window.localStorage.getItem(LEFT_IN_TAMIL_KEY) === "1") {
+            setTamilPromptMode("in_session");
+            setShowTamilDefaultPrompt(true);
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    };
+
+    const handleMouseLeave = (e: MouseEvent) => {
+      if (e.clientY <= 4 && isUnconfirmedTamil()) {
+        markLeftInTamil();
+        setTamilPromptMode("in_session");
+        setShowTamilDefaultPrompt(true);
+      }
+    };
+
+    window.addEventListener("pagehide", markLeftInTamil);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("mouseleave", handleMouseLeave);
+    return () => {
+      window.removeEventListener("pagehide", markLeftInTamil);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("mouseleave", handleMouseLeave);
+    };
+  }, [uiLang]);
+
   const changeUiLang = useCallback((nextLang: "en" | "ta") => {
     setUiLang(nextLang);
     try {
       if (nextLang === "en") {
         window.sessionStorage.removeItem(SESSION_LANG_KEY);
         window.sessionStorage.removeItem(SESSION_LANG_ANSWERED_KEY);
+        window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
         window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
         window.localStorage.removeItem(LANG_CONFIRMED_KEY);
         setLangCookie("en");
         setShowTamilDefaultPrompt(false);
       } else {
-        const confirmedAlwaysTa =
-          window.localStorage.getItem(LANG_CONFIRMED_KEY) === "1" &&
-          window.localStorage.getItem(PERSISTENT_LANG_KEY) === "ta";
         window.sessionStorage.setItem(SESSION_LANG_KEY, "ta");
-        if (!confirmedAlwaysTa) {
-          window.sessionStorage.removeItem(SESSION_LANG_ANSWERED_KEY);
-          setShowTamilDefaultPrompt(true);
-        } else {
-          setShowTamilDefaultPrompt(false);
-        }
+        window.sessionStorage.removeItem(SESSION_LANG_ANSWERED_KEY);
+        setShowTamilDefaultPrompt(false);
       }
       window.dispatchEvent(new Event("nv-lang-change"));
     } catch {
@@ -669,9 +745,11 @@ export function MobileTransitApp({
   }, []);
 
   const confirmAlwaysTamil = useCallback(() => {
+    setUiLang("ta");
     try {
       window.localStorage.setItem(PERSISTENT_LANG_KEY, "ta");
       window.localStorage.setItem(LANG_CONFIRMED_KEY, "1");
+      window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
       setLangCookie("ta");
       window.sessionStorage.removeItem(SESSION_LANG_KEY);
       window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
@@ -682,22 +760,29 @@ export function MobileTransitApp({
     setShowTamilDefaultPrompt(false);
   }, []);
 
-  const keepTamilOnlyThisVisit = useCallback(() => {
+  const declineAlwaysTamil = useCallback(() => {
     try {
       window.localStorage.setItem(PERSISTENT_LANG_KEY, "en");
       window.localStorage.removeItem(LANG_CONFIRMED_KEY);
+      window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
       setLangCookie("en");
-      window.sessionStorage.setItem(SESSION_LANG_KEY, "ta");
       window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
+      if (tamilPromptMode === "in_session") {
+        window.sessionStorage.setItem(SESSION_LANG_KEY, "ta");
+      } else {
+        window.sessionStorage.removeItem(SESSION_LANG_KEY);
+        setUiLang("en");
+      }
       window.dispatchEvent(new Event("nv-lang-change"));
     } catch {
       // Ignore storage errors
     }
     setShowTamilDefaultPrompt(false);
-  }, []);
+  }, [tamilPromptMode]);
 
   const dismissTamilPrompt = useCallback(() => {
     try {
+      window.localStorage.removeItem(LEFT_IN_TAMIL_KEY);
       window.sessionStorage.setItem(SESSION_LANG_ANSWERED_KEY, "1");
     } catch {
       // Ignore storage errors
@@ -1489,7 +1574,7 @@ export function MobileTransitApp({
 
   return (
     <div className="space-y-2.5 sm:space-y-3">
-      <StartupSplash />
+      <StartupSplash lang={uiLang} />
 
       {/* Unified Google Maps / Split Workspace */}
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 items-start">
@@ -2011,49 +2096,6 @@ export function MobileTransitApp({
                 </div>
               )}
           </section>
-
-          {uiLang === "ta" && showTamilDefaultPrompt && (
-            <section
-              role="region"
-              aria-label="தமிழ் மொழி விருப்பம்"
-              className="rounded-2xl border border-blue-200 bg-blue-50/90 p-3 shadow-xs space-y-2"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900">
-                    அடுத்த முறையும் தமிழிலேயே திறக்கவா?
-                  </p>
-                  <p className="text-[11px] text-slate-600">
-                    நீங்கள் மீண்டும் வரும்போது தமிழ் இயல்பாக இருக்க வேண்டுமா?
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={dismissTamilPrompt}
-                  aria-label="மூடு"
-                  className="rounded-lg p-1 text-slate-400 hover:bg-blue-100 hover:text-slate-700 cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={confirmAlwaysTamil}
-                  className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 cursor-pointer"
-                >
-                  ஆம், எப்போதும் தமிழ்
-                </button>
-                <button
-                  type="button"
-                  onClick={keepTamilOnlyThisVisit}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  இல்லை, இப்போது மட்டும்
-                </button>
-              </div>
-            </section>
-          )}
 
           {/* Dedicated Saved Routes Section (always easy to spot & manage on Home) */}
           {savedRoutes.length > 0 &&
@@ -2939,6 +2981,72 @@ export function MobileTransitApp({
           labelTa: d.labelTa,
         }))}
       />
+
+      {showTamilDefaultPrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="தமிழ் மொழி விருப்பம்"
+          onClick={dismissTamilPrompt}
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-100 text-sm font-extrabold text-blue-700">
+                  தமிழ்
+                </span>
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    {tamilPromptMode === "on_return"
+                      ? "இனி எப்போதும் தமிழில் திறக்கவா?"
+                      : "தமிழ் மொழியிலேயே தொடரவா?"}
+                  </h2>
+                  <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                    Language Preference · மொழி தேர்வு
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={dismissTamilPrompt}
+                aria-label="மூடு"
+                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs leading-relaxed text-slate-600">
+              {tamilPromptMode === "on_return"
+                ? "கடைசியாக தமிழ் மொழியைப் பயன்படுத்தினீர்கள். ஒவ்வொரு முறை வரும்போதும் தமிழிலேயே திறக்க வேண்டுமா? (பதிலளிக்காவிட்டால் English இயல்பாக இருக்கும்.)"
+                : "நீங்கள் தமிழ் மொழியைப் பயன்படுத்துகிறீர்கள். ஒவ்வொரு முறை வரும்போதும் தமிழிலேயே திறக்க வேண்டுமா?"}
+            </p>
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={confirmAlwaysTamil}
+                className="w-full rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 cursor-pointer"
+              >
+                ஆம், எப்போதும் தமிழ்
+              </button>
+              <button
+                type="button"
+                onClick={declineAlwaysTamil}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                {tamilPromptMode === "on_return"
+                  ? "இல்லை, English இயல்பாக இருக்கட்டும்"
+                  : "இல்லை, இப்போது மட்டும்"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

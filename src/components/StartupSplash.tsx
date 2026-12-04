@@ -7,7 +7,7 @@ import { NammaVazhiLogo } from "./BrandLogos";
  * Eye-catching startup splash overlay introducing Namma Vazhi.
  * Automatically clears cleanly within ~1.2s and supports instant Skip.
  */
-export function StartupSplash() {
+export function StartupSplash({ lang = "en" }: { lang?: "en" | "ta" }) {
   const [phase, setPhase] = useState<"visible" | "fading" | "gone">("visible");
 
   useEffect(() => {
@@ -21,13 +21,15 @@ export function StartupSplash() {
 
   if (phase === "gone") return null;
 
+  const isTa = lang === "ta";
+
   return (
     <div
       onClick={() => setPhase("gone")}
       className={`fixed inset-0 z-[70] flex flex-col items-center justify-center bg-gradient-to-br from-slate-950 via-blue-950 to-teal-900 px-6 text-white transition-opacity duration-350 select-none ${
         phase === "fading" ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
-      aria-label="Loading Namma Vazhi"
+      aria-label={isTa ? "நம்ம வழி ஏற்றப்படுகிறது" : "Loading Namma Vazhi"}
     >
       {/* Glowing radial backdrop */}
       <div className="pointer-events-none absolute h-72 w-72 rounded-full bg-blue-500/20 blur-3xl animate-pulse" />
@@ -39,10 +41,12 @@ export function StartupSplash() {
         </div>
 
         <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-white">
-          Namma Vazhi
+          {isTa ? "நம்ம வழி" : "Namma Vazhi"}
         </h1>
         <p className="mt-1 text-xs font-semibold tracking-wider text-teal-300 uppercase">
-          38 Districts · Live Bus &amp; Connecting Route Guide
+          {isTa
+            ? "38 மாவட்டங்கள் · நேரடி பேருந்து & இணைப்பு வழி வழிகாட்டி"
+            : "38 Districts · Live Bus & Connecting Route Guide"}
         </p>
 
         {/* Animated Highway Route & Gliding Bus */}
@@ -57,7 +61,7 @@ export function StartupSplash() {
 
           <div className="relative mt-2 h-6 overflow-hidden">
             <div className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white backdrop-blur-xs nv-bus-glide">
-              <span>TNSTC · MTC · Connecting</span>
+              <span>{isTa ? "TNSTC · MTC · இணைப்புப் பேருந்துகள்" : "TNSTC · MTC · Connecting"}</span>
             </div>
           </div>
         </div>
@@ -67,7 +71,7 @@ export function StartupSplash() {
           onClick={() => setPhase("gone")}
           className="mt-4 text-[11px] font-medium text-slate-300/80 hover:text-white"
         >
-          Tap anywhere to continue
+          {isTa ? "தொடர எங்காவது தட்டவும்" : "Tap anywhere to continue"}
         </button>
       </div>
     </div>
