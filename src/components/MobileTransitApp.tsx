@@ -2462,8 +2462,8 @@ export function MobileTransitApp({
                   openReportModal({
                     category: "bus_not_coming",
                     busNumber: detailToReport.route.routeCode,
-                    originName: firstStop,
-                    destinationName: lastStop,
+                    originName: displayPlace(firstStop, uiLang),
+                    destinationName: displayPlace(lastStop, uiLang),
                     routeId: detailToReport.route.routeId,
                     tripId: detailToReport.trip.tripId,
                   });
@@ -2779,6 +2779,7 @@ export function MobileTransitApp({
       <ReportBusModal
         open={reportModalOpen}
         onClose={() => setReportModalOpen(false)}
+        lang={uiLang}
         defaultDistrict={selectedDistrict}
         defaultCategory={reportPrefill.category}
         defaultBusNumber={reportPrefill.busNumber}
@@ -2786,7 +2787,13 @@ export function MobileTransitApp({
         defaultDestination={reportPrefill.destinationName}
         defaultRouteId={reportPrefill.routeId}
         defaultTripId={reportPrefill.tripId}
-        districts={ALL_TN_DISTRICTS.map((d) => d.district)}
+        districts={ALL_TN_DISTRICTS.filter(
+          (d) => d.district !== "All Districts"
+        ).map((d) => ({
+          value: d.district,
+          label: d.label,
+          labelTa: d.labelTa,
+        }))}
       />
     </div>
   );
