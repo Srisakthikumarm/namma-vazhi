@@ -237,16 +237,16 @@ export function ReportBusModal({
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
       <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white/95 backdrop-blur px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-100 bg-white/95 backdrop-blur px-5 py-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
               <MessageSquarePlus className="h-5 w-5" />
             </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold leading-snug text-slate-900">
                 {t.title}
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] leading-snug text-slate-500">
                 {t.subtitle}
               </p>
             </div>
@@ -254,7 +254,7 @@ export function ReportBusModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="shrink-0 rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
             aria-label={t.closeAria}
           >
             <X className="h-5 w-5" />
