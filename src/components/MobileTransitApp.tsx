@@ -31,6 +31,7 @@ import type {
   BusReportCategory,
   BusRoute,
   BusTrip,
+  CommuterInstructionStep,
   NearbyDiscoveryResponse,
   RouteSearchResponse,
   SearchServiceMatch,
@@ -47,51 +48,52 @@ import { TransitMap } from "./TransitMap";
 interface DistrictPreset {
   district: string;
   label: string;
+  labelTa: string;
   lat: number;
   lng: number;
 }
 
 const ALL_TN_DISTRICTS: DistrictPreset[] = [
-  { district: "All Districts", label: "All 38 Districts", lat: 11.1271, lng: 78.6569 },
-  { district: "Chennai", label: "Chennai", lat: 13.0827, lng: 80.2707 },
-  { district: "Ariyalur", label: "Ariyalur", lat: 11.1401, lng: 79.0786 },
-  { district: "Chengalpattu", label: "Chengalpattu", lat: 12.6921, lng: 79.976 },
-  { district: "Coimbatore", label: "Coimbatore", lat: 11.0183, lng: 76.9685 },
-  { district: "Cuddalore", label: "Cuddalore", lat: 11.748, lng: 79.7714 },
-  { district: "Dharmapuri", label: "Dharmapuri", lat: 12.1211, lng: 78.1582 },
-  { district: "Dindigul", label: "Dindigul", lat: 10.3624, lng: 77.9695 },
-  { district: "Erode", label: "Erode", lat: 11.341, lng: 77.7172 },
-  { district: "Kallakurichi", label: "Kallakurichi", lat: 11.7384, lng: 78.9639 },
-  { district: "Kancheepuram", label: "Kancheepuram", lat: 12.8342, lng: 79.7036 },
-  { district: "Kanniyakumari", label: "Kanniyakumari", lat: 8.1833, lng: 77.4119 },
-  { district: "Karur", label: "Karur", lat: 10.9601, lng: 78.0766 },
-  { district: "Krishnagiri", label: "Krishnagiri", lat: 12.5186, lng: 78.2137 },
-  { district: "Madurai", label: "Madurai", lat: 9.9469, lng: 78.1573 },
-  { district: "Mayiladuthurai", label: "Mayiladuthurai", lat: 11.1018, lng: 79.6524 },
-  { district: "Nagapattinam", label: "Nagapattinam", lat: 10.7672, lng: 79.8449 },
-  { district: "Namakkal", label: "Namakkal", lat: 11.2189, lng: 78.1674 },
-  { district: "Nilgiris", label: "Nilgiris (Ooty)", lat: 11.4064, lng: 76.6932 },
-  { district: "Perambalur", label: "Perambalur", lat: 11.2342, lng: 78.8807 },
-  { district: "Pudukkottai", label: "Pudukkottai", lat: 10.3797, lng: 78.8208 },
-  { district: "Ramanathapuram", label: "Ramanathapuram", lat: 9.3639, lng: 78.8395 },
-  { district: "Ranipet", label: "Ranipet", lat: 12.9275, lng: 79.333 },
-  { district: "Salem", label: "Salem", lat: 11.6741, lng: 78.1338 },
-  { district: "Sivaganga", label: "Sivaganga", lat: 9.8477, lng: 78.4836 },
-  { district: "Tenkasi", label: "Tenkasi", lat: 8.9594, lng: 77.3161 },
-  { district: "Thanjavur", label: "Thanjavur", lat: 10.7528, lng: 79.1103 },
-  { district: "Theni", label: "Theni", lat: 10.0104, lng: 77.4768 },
-  { district: "Thoothukudi", label: "Thoothukudi", lat: 8.8053, lng: 78.146 },
-  { district: "Tiruchirappalli", label: "Tiruchirappalli (Trichy)", lat: 10.7985, lng: 78.6806 },
-  { district: "Tirunelveli", label: "Tirunelveli", lat: 8.7024, lng: 77.7438 },
-  { district: "Tirupattur", label: "Tirupattur", lat: 12.495, lng: 78.568 },
-  { district: "Tiruppur", label: "Tiruppur", lat: 11.1018, lng: 77.349 },
-  { district: "Tiruvallur", label: "Tiruvallur", lat: 13.1438, lng: 79.9089 },
-  { district: "Tiruvannamalai", label: "Tiruvannamalai", lat: 12.2253, lng: 79.0747 },
-  { district: "Tiruvarur", label: "Tiruvarur", lat: 10.7727, lng: 79.6368 },
-  { district: "Vellore", label: "Vellore", lat: 12.9349, lng: 79.1394 },
-  { district: "Villupuram", label: "Villupuram", lat: 11.9401, lng: 79.4861 },
-  { district: "Virudhunagar", label: "Virudhunagar", lat: 9.5851, lng: 77.9579 },
-  { district: "Puducherry", label: "Puducherry", lat: 11.9341, lng: 79.8142 },
+  { district: "All Districts", label: "All 38 Districts", labelTa: "அனைத்து 38 மாவட்டங்கள்", lat: 11.1271, lng: 78.6569 },
+  { district: "Chennai", label: "Chennai", labelTa: "சென்னை", lat: 13.0827, lng: 80.2707 },
+  { district: "Ariyalur", label: "Ariyalur", labelTa: "அரியலூர்", lat: 11.1401, lng: 79.0786 },
+  { district: "Chengalpattu", label: "Chengalpattu", labelTa: "செங்கல்பட்டு", lat: 12.6921, lng: 79.976 },
+  { district: "Coimbatore", label: "Coimbatore", labelTa: "கோயம்புத்தூர்", lat: 11.0183, lng: 76.9685 },
+  { district: "Cuddalore", label: "Cuddalore", labelTa: "கடலூர்", lat: 11.748, lng: 79.7714 },
+  { district: "Dharmapuri", label: "Dharmapuri", labelTa: "தருமபுரி", lat: 12.1211, lng: 78.1582 },
+  { district: "Dindigul", label: "Dindigul", labelTa: "திண்டுக்கல்", lat: 10.3624, lng: 77.9695 },
+  { district: "Erode", label: "Erode", labelTa: "ஈரோடு", lat: 11.341, lng: 77.7172 },
+  { district: "Kallakurichi", label: "Kallakurichi", labelTa: "கள்ளக்குறிச்சி", lat: 11.7384, lng: 78.9639 },
+  { district: "Kancheepuram", label: "Kancheepuram", labelTa: "காஞ்சிபுரம்", lat: 12.8342, lng: 79.7036 },
+  { district: "Kanniyakumari", label: "Kanniyakumari", labelTa: "கன்னியாகுமரி", lat: 8.1833, lng: 77.4119 },
+  { district: "Karur", label: "Karur", labelTa: "கரூர்", lat: 10.9601, lng: 78.0766 },
+  { district: "Krishnagiri", label: "Krishnagiri", labelTa: "கிருஷ்ணகிரி", lat: 12.5186, lng: 78.2137 },
+  { district: "Madurai", label: "Madurai", labelTa: "மதுரை", lat: 9.9469, lng: 78.1573 },
+  { district: "Mayiladuthurai", label: "Mayiladuthurai", labelTa: "மயிலாடுதுறை", lat: 11.1018, lng: 79.6524 },
+  { district: "Nagapattinam", label: "Nagapattinam", labelTa: "நாகப்பட்டினம்", lat: 10.7672, lng: 79.8449 },
+  { district: "Namakkal", label: "Namakkal", labelTa: "நாமக்கல்", lat: 11.2189, lng: 78.1674 },
+  { district: "Nilgiris", label: "Nilgiris (Ooty)", labelTa: "நீலகிரி (ஊட்டி)", lat: 11.4064, lng: 76.6932 },
+  { district: "Perambalur", label: "Perambalur", labelTa: "பெரம்பலூர்", lat: 11.2342, lng: 78.8807 },
+  { district: "Pudukkottai", label: "Pudukkottai", labelTa: "புதுக்கோட்டை", lat: 10.3797, lng: 78.8208 },
+  { district: "Ramanathapuram", label: "Ramanathapuram", labelTa: "இராமநாதபுரம்", lat: 9.3639, lng: 78.8395 },
+  { district: "Ranipet", label: "Ranipet", labelTa: "இராணிப்பேட்டை", lat: 12.9275, lng: 79.333 },
+  { district: "Salem", label: "Salem", labelTa: "சேலம்", lat: 11.6741, lng: 78.1338 },
+  { district: "Sivaganga", label: "Sivaganga", labelTa: "சிவகங்கை", lat: 9.8477, lng: 78.4836 },
+  { district: "Tenkasi", label: "Tenkasi", labelTa: "தென்காசி", lat: 8.9594, lng: 77.3161 },
+  { district: "Thanjavur", label: "Thanjavur", labelTa: "தஞ்சாவூர்", lat: 10.7528, lng: 79.1103 },
+  { district: "Theni", label: "Theni", labelTa: "தேனி", lat: 10.0104, lng: 77.4768 },
+  { district: "Thoothukudi", label: "Thoothukudi", labelTa: "தூத்துக்குடி", lat: 8.8053, lng: 78.146 },
+  { district: "Tiruchirappalli", label: "Tiruchirappalli (Trichy)", labelTa: "திருச்சிராப்பள்ளி", lat: 10.7985, lng: 78.6806 },
+  { district: "Tirunelveli", label: "Tirunelveli", labelTa: "திருநெல்வேலி", lat: 8.7024, lng: 77.7438 },
+  { district: "Tirupattur", label: "Tirupattur", labelTa: "திருப்பத்தூர்", lat: 12.495, lng: 78.568 },
+  { district: "Tiruppur", label: "Tiruppur", labelTa: "திருப்பூர்", lat: 11.1018, lng: 77.349 },
+  { district: "Tiruvallur", label: "Tiruvallur", labelTa: "திருவள்ளூர்", lat: 13.1438, lng: 79.9089 },
+  { district: "Tiruvannamalai", label: "Tiruvannamalai", labelTa: "திருவண்ணாமலை", lat: 12.2253, lng: 79.0747 },
+  { district: "Tiruvarur", label: "Tiruvarur", labelTa: "திருவாரூர்", lat: 10.7727, lng: 79.6368 },
+  { district: "Vellore", label: "Vellore", labelTa: "வேலூர்", lat: 12.9349, lng: 79.1394 },
+  { district: "Villupuram", label: "Villupuram", labelTa: "விழுப்புரம்", lat: 11.9401, lng: 79.4861 },
+  { district: "Virudhunagar", label: "Virudhunagar", labelTa: "விருதுநகர்", lat: 9.5851, lng: 77.9579 },
+  { district: "Puducherry", label: "Puducherry", labelTa: "புதுச்சேரி", lat: 11.9341, lng: 79.8142 },
 ];
 
 function getOperatorBadgeClass(operator: string): string {
@@ -152,36 +154,141 @@ function parseRouteDirection(routeName: string, headsign?: string): {
   origin: string | null;
   destination: string;
 } {
-  const cleanName = routeName.trim();
+  const cleanName = routeName.replace(/^Route\s+[A-Za-z0-9-]+:\s*/i, "").trim();
   const parts = cleanName.split(/\s+(?:To|to|-|→)\s+/);
   if (parts.length >= 2) {
     const origin = toReadableStopName(parts[0]);
     const destination = toReadableStopName(parts.slice(1).join(" - "));
-    return { origin: origin || null, destination: destination || toReadableStopName(headsign || cleanName) };
+    return {
+      origin: origin || null,
+      destination: destination || toReadableStopName(headsign || cleanName),
+    };
   }
   const destFallback = toReadableStopName(headsign || cleanName);
   return { origin: null, destination: destFallback };
 }
 
+function translateServiceType(serviceType: string, lang: "en" | "ta"): string {
+  if (lang !== "ta") return serviceType;
+  const s = serviceType.toLowerCase();
+  if (s === "ordinary") return "சாதாரண";
+  if (s === "express") return "விரைவு";
+  if (s === "semi-deluxe") return "அரை சொகுசு";
+  if (s === "deluxe") return "சொகுசு";
+  if (s === "night regional") return "இரவுப் பேருந்து";
+  if (s === "mofussil") return "புறநகர்";
+  if (s === "ac") return "ஏசி";
+  return serviceType;
+}
+
+function localizeStepForDisplay(
+  step: CommuterInstructionStep,
+  lang: "en" | "ta"
+): { title: string; detail: string; timeLabel?: string } {
+  if (lang !== "ta") {
+    return { title: step.title, detail: step.detail, timeLabel: step.timeLabel };
+  }
+  let title = step.title;
+  let detail = step.detail;
+  let timeLabel = step.timeLabel;
+
+  if (step.kind === "walk") {
+    const mWalk = step.title.match(/Walk\s+~?(\d+)\s*min\s+to\s+(.+)/i);
+    if (mWalk) {
+      title = `${mWalk[2]} நிறுத்தத்திற்கு ~${mWalk[1]} நிமி. நடக்கவும்`;
+    } else if (/Take Auto \/ Feeder/i.test(step.title)) {
+      title = step.title
+        .replace(/Take Auto \/ Feeder/i, "ஆட்டோ / இணைப்பு பேருந்து")
+        .replace(/\bto\b/i, "→");
+    } else if (/Walk \((\d+)m\) or Auto \((\d+)m\) to (.+)/i.test(step.title)) {
+      title = step.title.replace(
+        /Walk \((\d+)m\) or Auto \((\d+)m\) to (.+)/i,
+        "$3-க்கு நடை ($1 நிமி.) அல்லது ஆட்டோ ($2 நிமி.)"
+      );
+    } else if (/^At\s+/i.test(step.title)) {
+      title = step.title.replace(/^At\s+/i, "") + " நிறுத்தத்தில் உள்ளீர்கள்";
+    } else if (/^Reach\s+/i.test(step.title)) {
+      title = step.title.replace(/^Reach\s+/i, "") + " நிறுத்தத்தை அடையவும்";
+    }
+    if (timeLabel) {
+      timeLabel = timeLabel
+        .replace(/min walk/gi, "நிமி. நடை")
+        .replace(/At stop/gi, "நிறுத்தத்தில்")
+        .replace(/Auto/gi, "ஆட்டோ")
+        .replace(/Walk/gi, "நடை");
+    }
+    detail = detail
+      .replace(/Walk (\d+) m \(~?(\d+) min\) from your live location to ([^.]+)\./i, "$3 நிறுத்தத்திற்கு $1 மீ (~$2 நிமி. நடை).")
+      .replace(/Leave now — (\d+) min buffer before bus arrival\./i, "இப்போது கிளம்புங்கள் — $1 நிமி. கூடுதல் நேரம் உள்ளது.")
+      .replace(/Tight connection: bus expected in (\d+) min \(~?(\d+) min walk\)\./i, "நெருக்கமான நேரம்: பேருந்து $1 நிமிடத்தில் வருகிறது (~$2 நிமி. நடை).");
+  } else if (step.kind === "board") {
+    title = step.title.replace(/^Catch Bus\s+/i, "பேருந்து ஏறுங்கள்: ");
+    detail = detail
+      .replace(/^Board Bus ([^\s]+) towards ([^.]+)\./i, "பேருந்து $1 ($2 வழி) ஏறவும்.")
+      .replace(/Expected at (\d{2}:\d{2}) \(in (\d+) min\)\./i, "$1-க்கு வருகிறது ($2 நிமிடத்தில்).")
+      .replace(/Scheduled time: (\d{2}:\d{2})\./i, "நேரம்: $1.");
+  } else if (step.kind === "ride") {
+    const mRide = step.title.match(/Ride (\d+) stops?(?:\s*\(([^)]+)\))?/i);
+    if (mRide) {
+      const dur = mRide[2] ? ` (${mRide[2].replace("min", "நிமி.")})` : "";
+      title = `${mRide[1]} நிறுத்தங்கள் பயணிக்கவும்${dur}`;
+    }
+    if (timeLabel) timeLabel = timeLabel.replace(/\bmin\b/gi, "நிமி.");
+    detail = detail.replace(
+      /^Estimated between (.+) and (.+?)(?:\s*\((\d+%)\))?\.?$/i,
+      "$1 மற்றும் $2 இடையே உள்ளது ($3)."
+    );
+  } else if (step.kind === "alight") {
+    title = step.title.replace(/^Get off at\s+/i, "இறங்கும் இடம்: ");
+    detail = detail
+      .replace(/Alight at ([^.]+)\./i, "$1-ல் இறங்கவும்.")
+      .replace(/Scheduled arrival (\d{2}:\d{2})\./i, "சேரும் நேரம்: $1.");
+  }
+
+  return { title, detail, timeLabel };
+}
+
 function formatFriendlyDate(ymd: string, todayYmd: string, lang: "en" | "ta"): string {
   const dt = new Date(`${ymd}T00:00:00+05:30`);
   if (Number.isNaN(dt.getTime())) return ymd;
-  const shortMonth = dt.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  const shortMonth = dt.toLocaleDateString(lang === "ta" ? "ta-IN" : "en-IN", {
+    day: "numeric",
+    month: "short",
+  });
   const todayDt = new Date(`${todayYmd}T00:00:00+05:30`);
   const diffDays = Math.round((dt.getTime() - todayDt.getTime()) / 86_400_000);
   if (diffDays === 0) return lang === "ta" ? `இன்று, ${shortMonth}` : `Today, ${shortMonth}`;
   if (diffDays === 1) return lang === "ta" ? `நாளை, ${shortMonth}` : `Tomorrow, ${shortMonth}`;
-  return dt.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+  return dt.toLocaleDateString(lang === "ta" ? "ta-IN" : "en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
 }
 
 const UI_TEXT = {
   en: {
     nearMe: "Near Me",
     departNow: "Depart: Now",
+    nowBtn: "Now",
     edit: "Edit",
+    fromPlaceholderDist: (d: string) =>
+      d === "All Districts" ? "From: Live GPS or starting stop" : `From: Stop in ${d} or GPS`,
+    toPlaceholderDefault: "To: Stop, town or Bus No.",
+    toPlaceholderWithFrom: "To: Destination stop or town",
+    useGpsTitle: "Use My Live Location (GPS)",
+    useGpsDesc: "Auto-pick nearest stop & guide you",
     findBuses: "Find Buses",
+    findingBuses: "Finding Buses...",
     enterDestHint: "Enter destination or Bus No. above",
     busesNearYou: "Buses Near You",
+    withinKm: (km: number) => `Within ${km} km`,
+    next3Hrs: "Next 3 hrs",
+    fromTime: (t: string) => `From ${t}`,
+    filterBusPlaceholder: "Filter bus no.",
+    findingNearby: "Finding nearby buses...",
+    loadingTrip: "Loading route details...",
+    noNearbyBuses: "No buses in the next 3 hrs. Search a destination above for full-day timings.",
     allStops: "All stops",
     soonest: "Soonest",
     nearestWalk: "Nearest walk",
@@ -191,16 +298,32 @@ const UI_TEXT = {
     likelyMissed: "Likely missed",
     nextBus: "Next bus",
     departed: "Departed",
+    dueNow: "Due now",
+    inMins: (m: number) => `in ${m} min`,
     scheduled: "Based on schedule",
     estimated: "Est. on route",
     arrives: "Bus at your stop",
     walk: "Walk to stop",
     reach: "Reach",
     stops: "Stops on this route",
+    stopsShort: "stops",
+    rideWord: "ride",
+    stopsAwayText: (n: number, m: number) =>
+      `About ${n} ${n === 1 ? "stop" : "stops"} away (around ${m} min)`,
+    stopsToDestText: (n: number, dest: string) =>
+      `${n} ${n === 1 ? "stop" : "stops"} to ${dest}`,
     share: "Share",
     copied: "Copied",
     directions: "Directions",
     yourStop: "Your stop",
+    busHereNow: "Bus should be here now",
+    destinationLabel: "Destination",
+    sourceLabel: "Source",
+    showEarlier: (n: number) => `Show ${n} earlier stops`,
+    hideEarlier: "Hide earlier stops",
+    showMiddle: (n: number, span: string | null) =>
+      `Show ${n} stops in between${span ? ` (${span})` : ""}`,
+    hideMiddle: (n: number) => `Hide ${n} stops in between`,
     wrongTimingReport: "Wrong timing or stop? Report it",
     saveRoute: "Save route",
     savedRoute: "Saved on Home",
@@ -208,14 +331,34 @@ const UI_TEXT = {
     remindMe: "Remind me 5m before",
     reminderSet: "Reminder set",
     howToGo: "Step-by-step & Feeder guide",
+    missingBusBar: "Missing bus or wrong time?",
+    reportAddBus: "Report / Add Bus",
+    fromOriginPrefix: (o: string) => `From ${o}`,
   },
   ta: {
     nearMe: "அருகில்",
     departNow: "இப்போது",
+    nowBtn: "இப்போது",
     edit: "மாற்று",
+    fromPlaceholderDist: (d: string) =>
+      d === "All Districts"
+        ? "புறப்படும் நிறுத்தம் அல்லது GPS"
+        : `புறப்படும் இடம் (${d}) அல்லது GPS`,
+    toPlaceholderDefault: "சேருமிடம், ஊர் அல்லது பேருந்து எண்",
+    toPlaceholderWithFrom: "சேருமிடம் அல்லது ஊர்",
+    useGpsTitle: "எனது நேரடி இடம் (GPS)",
+    useGpsDesc: "அருகிலுள்ள நிறுத்தத்தைத் தானாகத் தேடு",
     findBuses: "பேருந்து தேடு",
+    findingBuses: "தேடுகிறது...",
     enterDestHint: "சேருமிடம் அல்லது பேருந்து எண் இடவும்",
     busesNearYou: "அருகிலுள்ள பேருந்துகள்",
+    withinKm: (km: number) => `${km} கி.மீ.க்குள்`,
+    next3Hrs: "அடுத்த 3 மணி",
+    fromTime: (t: string) => `${t} முதல்`,
+    filterBusPlaceholder: "பேருந்து எண்",
+    findingNearby: "அருகிலுள்ள பேருந்துகள் தேடப்படுகின்றன...",
+    loadingTrip: "வழித்தட விவரங்கள் ஏற்றப்படுகின்றன...",
+    noNearbyBuses: "அடுத்த 3 மணி நேரத்தில் பேருந்துகள் இல்லை. முழு நாள் நேரத்திற்கு மேலே தேடவும்.",
     allStops: "அனைத்து நிறுத்தங்கள்",
     soonest: "விரைவில்",
     nearestWalk: "அருகிலுள்ள நடை",
@@ -225,16 +368,32 @@ const UI_TEXT = {
     likelyMissed: "தவறவிட வாய்ப்பு",
     nextBus: "அடுத்த பேருந்து",
     departed: "புறப்பட்டது",
+    dueNow: "இப்போது வருகிறது",
+    inMins: (m: number) => `${m} நிமிடத்தில்`,
     scheduled: "அட்டவணை நேரம்",
     estimated: "வழியில் உள்ளது (கணிப்பு)",
     arrives: "உங்கள் நிறுத்தத்தில்",
     walk: "நடை தூரம்",
-    reach: "சேரும் நேரம்",
+    reach: "சேரும் நேரம்:",
     stops: "வழித்தட நிறுத்தங்கள்",
+    stopsShort: "நிறுத்தங்கள்",
+    rideWord: "பயணம்",
+    stopsAwayText: (n: number, m: number) =>
+      `சுமார் ${n} நிறுத்தங்கள் தொலைவில் (~${m} நிமி.)`,
+    stopsToDestText: (n: number, dest: string) =>
+      `${dest}-க்கு ${n} நிறுத்தங்கள்`,
     share: "பகிர்",
     copied: "நகலெடுக்கப்பட்டது",
     directions: "வழிகாட்டி",
     yourStop: "உங்கள் நிறுத்தம்",
+    busHereNow: "பேருந்து இப்போது இங்கு இருக்கும்",
+    destinationLabel: "சேருமிடம்",
+    sourceLabel: "தகவல் மூலம்",
+    showEarlier: (n: number) => `முந்தைய ${n} நிறுத்தங்களைக் காட்டு`,
+    hideEarlier: "முந்தைய நிறுத்தங்களை மறை",
+    showMiddle: (n: number, span: string | null) =>
+      `இடையில் ${n} நிறுத்தங்களைக் காட்டு${span ? ` (${span})` : ""}`,
+    hideMiddle: (n: number) => `இடை ${n} நிறுத்தங்களை மறை`,
     wrongTimingReport: "தவறான நேரம்? புகார் செய்யுங்கள்",
     saveRoute: "வழி சேமி",
     savedRoute: "முகப்பில் சேமிக்கப்பட்டது",
@@ -242,6 +401,9 @@ const UI_TEXT = {
     remindMe: "5 நிமி. முன் நினைவூட்டு",
     reminderSet: "நினைவூட்டல் அமைக்கப்பட்டது",
     howToGo: "படிப்படியான வழிகாட்டி",
+    missingBusBar: "பேருந்து இல்லையா / தவறான நேரமா?",
+    reportAddBus: "புகார் / பேருந்து சேர்",
+    fromOriginPrefix: (o: string) => `${o} இலிருந்து`,
   },
 } as const;
 
@@ -1283,26 +1445,29 @@ export function MobileTransitApp({
                 <span>{t.nearMe}</span>
               </button>
 
-              <select
-                aria-label="Select Tamil Nadu District"
-                value={selectedDistrict}
-                onChange={(e) => {
-                  const found = ALL_TN_DISTRICTS.find(
-                    (h) => h.district === e.target.value
-                  );
-                  if (found) handleSelectDistrict(found);
-                }}
-                className="h-9 min-w-0 flex-1 truncate rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
-              >
-                {ALL_TN_DISTRICTS.map((h) => (
-                  <option key={h.district} value={h.district}>
-                    {h.label}
-                  </option>
-                ))}
-                {!ALL_TN_DISTRICTS.some((h) => h.district === selectedDistrict) && (
-                  <option value={selectedDistrict}>{selectedDistrict}</option>
-                )}
-              </select>
+              <div className="relative min-w-0 flex-1">
+                <select
+                  aria-label="Select Tamil Nadu District"
+                  value={selectedDistrict}
+                  onChange={(e) => {
+                    const found = ALL_TN_DISTRICTS.find(
+                      (h) => h.district === e.target.value
+                    );
+                    if (found) handleSelectDistrict(found);
+                  }}
+                  className="h-9 w-full appearance-none truncate rounded-xl border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-bold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none cursor-pointer"
+                >
+                  {ALL_TN_DISTRICTS.map((h) => (
+                    <option key={h.district} value={h.district}>
+                      {uiLang === "ta" ? h.labelTa : h.label}
+                    </option>
+                  ))}
+                  {!ALL_TN_DISTRICTS.some((h) => h.district === selectedDistrict) && (
+                    <option value={selectedDistrict}>{selectedDistrict}</option>
+                  )}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
+              </div>
 
               <div
                 role="group"
@@ -1365,7 +1530,7 @@ export function MobileTransitApp({
                     aria-label="Reset to current time"
                     className="rounded-md px-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
                   >
-                    Now
+                    {t.nowBtn}
                   </button>
                 </div>
               ) : (
@@ -1409,11 +1574,7 @@ export function MobileTransitApp({
                       setFromStopId(undefined);
                       setUsingLiveLocation(false);
                     }}
-                    placeholder={
-                      selectedDistrict === "All Districts"
-                        ? "From: Live GPS or starting stop"
-                        : `From: Stop in ${selectedDistrict} or GPS`
-                    }
+                    placeholder={t.fromPlaceholderDist(selectedDistrict)}
                     className="w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
                   />
                   {fromQuery && (
@@ -1460,10 +1621,10 @@ export function MobileTransitApp({
                             </span>
                             <div className="min-w-0">
                               <div className="font-bold text-blue-900">
-                                Use My Live Location (GPS)
+                                {t.useGpsTitle}
                               </div>
                               <div className="truncate text-[11px] text-blue-700">
-                                Auto-pick nearest stop &amp; guide you
+                                {t.useGpsDesc}
                               </div>
                             </div>
                           </div>
@@ -1557,8 +1718,8 @@ export function MobileTransitApp({
                     }}
                     placeholder={
                       !fromQuery.trim() && !fromStopId
-                        ? "To: Stop, town or Bus No."
-                        : "To: Destination stop or town"
+                        ? t.toPlaceholderDefault
+                        : t.toPlaceholderWithFrom
                     }
                     className="w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
                   />
@@ -1670,7 +1831,7 @@ export function MobileTransitApp({
                 )}
                 <span>
                   {searchingTrips
-                    ? "Finding Buses..."
+                    ? t.findingBuses
                     : !toQuery.trim() && !toStopId
                       ? t.enterDestHint
                       : t.findBuses}
@@ -2209,7 +2370,7 @@ export function MobileTransitApp({
           {loadingTrip && (
             <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
               <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-blue-600" />
-              Loading route details...
+              {t.loadingTrip}
             </div>
           )}
 
@@ -2285,12 +2446,12 @@ export function MobileTransitApp({
                     </span>
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    Within {nearbyData?.radiusKm ?? radiusKm} km ·{" "}
+                    {t.withinKm(nearbyData?.radiusKm ?? radiusKm)} ·{" "}
                     {useCustomTime
-                      ? `From ${customTime}`
+                      ? t.fromTime(customTime)
                       : travelDate !== toLocalYmd(new Date(realNowMs))
                         ? formatFriendlyDate(travelDate, toLocalYmd(new Date(realNowMs)), uiLang)
-                        : "Next 3 hrs"}
+                        : t.next3Hrs}
                   </p>
                 </div>
 
@@ -2298,7 +2459,7 @@ export function MobileTransitApp({
                   type="text"
                   value={nearbyBusFilter}
                   onChange={(e) => setNearbyBusFilter(e.target.value)}
-                  placeholder="Filter bus no."
+                  placeholder={t.filterBusPlaceholder}
                   className="w-28 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
                 />
               </div>
@@ -2377,7 +2538,7 @@ export function MobileTransitApp({
               {loadingNearby && (
                 <div className="flex items-center justify-center py-8 text-xs text-slate-500">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin text-blue-600" />
-                  Finding nearby buses...
+                  {t.findingNearby}
                 </div>
               )}
 
@@ -2389,7 +2550,7 @@ export function MobileTransitApp({
 
               {!loadingNearby && nearbyData && nearbyBusesModel.length === 0 && (
                 <div className="rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-600">
-                  No buses in the next 3 hrs. Search a destination above for full-day timings.
+                  {t.noNearbyBuses}
                 </div>
               )}
 
@@ -2446,8 +2607,8 @@ export function MobileTransitApp({
                               </div>
                               <div className="mt-0.5 truncate text-[12px] text-slate-500">
                                 {dir.origin
-                                  ? `From ${dir.origin} · ${bus.serviceType}`
-                                  : `${bus.operator} · ${bus.serviceType}`}
+                                  ? `${t.fromOriginPrefix(dir.origin)} · ${translateServiceType(bus.serviceType, uiLang)}`
+                                  : `${bus.operator} · ${translateServiceType(bus.serviceType, uiLang)}`}
                               </div>
                             </div>
                           </div>
@@ -2464,10 +2625,10 @@ export function MobileTransitApp({
                               {isPastBus
                                 ? t.departed
                                 : isFutureDate
-                                  ? "Scheduled"
+                                  ? t.scheduled
                                   : liveMins <= 0
-                                    ? "Due now"
-                                    : `in ${liveMins} min`}
+                                    ? t.dueNow
+                                    : t.inMins(liveMins)}
                             </div>
                           </div>
                         </div>
@@ -2533,7 +2694,7 @@ export function MobileTransitApp({
           {!tripDetail && !selectedTransfer && (
             <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5">
               <p className="min-w-0 text-xs font-bold text-slate-900">
-                Missing bus or wrong time?
+                {t.missingBusBar}
               </p>
               <button
                 type="button"
@@ -2547,7 +2708,7 @@ export function MobileTransitApp({
                 className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-amber-700 cursor-pointer"
               >
                 <MessageSquarePlus className="h-3.5 w-3.5" />
-                <span>Report / Add Bus</span>
+                <span>{t.reportAddBus}</span>
               </button>
             </div>
           )}
@@ -2796,9 +2957,9 @@ function VisualTripSheet({
   const rideDurationLabel =
     rideMins != null
       ? rideMins >= 60
-        ? `${Math.floor(rideMins / 60)}h ${rideMins % 60}m ride`
-        : `${rideMins} min ride`
-      : `${Math.max(1, destIdx - boardIdx)} stops`;
+        ? `${Math.floor(rideMins / 60)}h ${rideMins % 60}m ${t.rideWord}`
+        : `${rideMins} min ${t.rideWord}`
+      : `${Math.max(1, destIdx - boardIdx)} ${t.stopsShort}`;
 
   const minsUntil =
     boardMs != null && detail.serviceDate === toLocalYmd(new Date(realNowMs))
@@ -2956,8 +3117,8 @@ function VisualTripSheet({
               {destTitle}
             </h3>
             <p className="text-xs text-slate-500">
-              {dir.origin ? `From ${dir.origin} · ` : ""}
-              {detail.route.serviceType} · {detail.route.operator}
+              {dir.origin ? `${t.fromOriginPrefix(dir.origin)} · ` : ""}
+              {translateServiceType(detail.route.serviceType, lang)} · {detail.route.operator}
             </p>
           </div>
         </div>
@@ -2975,10 +3136,16 @@ function VisualTripSheet({
               }`}
             >
               {minsUntil - walkMinutes >= 2
-                ? `${t.leaveNow} · ${minsUntil - walkMinutes}m spare`
+                ? lang === "ta"
+                  ? `${t.leaveNow} · ${minsUntil - walkMinutes} நிமி. கூடுதல்`
+                  : `${t.leaveNow} · ${minsUntil - walkMinutes}m spare`
                 : minsUntil - walkMinutes >= -1
-                  ? `${t.hurry} · ${walkMinutes}m walk`
-                  : `${t.likelyMissed} (${walkMinutes}m walk)`}
+                  ? lang === "ta"
+                    ? `${t.hurry} · ${walkMinutes} நிமி. நடை`
+                    : `${t.hurry} · ${walkMinutes}m walk`
+                  : lang === "ta"
+                    ? `${t.likelyMissed} (${walkMinutes} நிமி. நடை)`
+                    : `${t.likelyMissed} (${walkMinutes}m walk)`}
             </span>
           ) : minsUntil != null && minsUntil < 0 ? (
             <span className="rounded-lg bg-slate-200 px-2.5 py-1 font-bold text-slate-700">
@@ -2986,7 +3153,7 @@ function VisualTripSheet({
             </span>
           ) : (
             <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700">
-              {detail.route.serviceType}
+              {translateServiceType(detail.route.serviceType, lang)}
             </span>
           )}
           <span className="inline-flex items-center gap-1 text-xs text-slate-500">
@@ -3009,8 +3176,8 @@ function VisualTripSheet({
             <div className="text-[11px] font-semibold text-emerald-700">
               {minsUntil != null && minsUntil >= 0 && minsUntil <= 180
                 ? minsUntil === 0
-                  ? "Due now"
-                  : `in ${minsUntil} min`
+                  ? t.dueNow
+                  : t.inMins(minsUntil)
                 : detail.serviceDate}
             </div>
           </div>
@@ -3020,7 +3187,11 @@ function VisualTripSheet({
               {t.walk}
             </div>
             <div className="mt-0.5 text-[15px] font-extrabold text-slate-900 tabular-nums">
-              {walkMinutes != null ? `${walkMinutes} min` : "—"}
+              {walkMinutes != null
+                ? lang === "ta"
+                  ? `${walkMinutes} நிமி.`
+                  : `${walkMinutes} min`
+                : "—"}
             </div>
             <div className="flex items-center gap-1.5 text-[11px]">
               {walkMeters != null && (
@@ -3059,12 +3230,12 @@ function VisualTripSheet({
             <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <span>
               {stopsAway != null && minsUntil != null && minsUntil >= 0
-                ? `About ${stopsAway} ${stopsAway === 1 ? "stop" : "stops"} away (around ${minsUntil} min)`
-                : `${Math.max(1, destIdx - boardIdx)} ${destIdx - boardIdx === 1 ? "stop" : "stops"} to ${shortDestTitle}`}
+                ? t.stopsAwayText(stopsAway, minsUntil)
+                : t.stopsToDestText(Math.max(1, destIdx - boardIdx), shortDestTitle)}
             </span>
           </span>
           <span className="shrink-0 font-semibold text-slate-500">
-            {detail.stops.length} stops
+            {detail.stops.length} {t.stopsShort}
           </span>
         </div>
 
@@ -3093,7 +3264,9 @@ function VisualTripSheet({
 
           {showStepGuide && (
             <div className="mt-3 space-y-2.5">
-              {detail.instructions.map((step, sIdx) => (
+              {detail.instructions.map((step, sIdx) => {
+                const locStep = localizeStepForDisplay(step, lang);
+                return (
                 <div key={step.stepNumber} className="relative flex items-start gap-2.5">
                   {sIdx < (detail.instructions?.length ?? 0) - 1 && (
                     <span className="absolute left-3.5 top-7 h-[calc(100%-6px)] w-0.5 bg-slate-200" />
@@ -3120,20 +3293,21 @@ function VisualTripSheet({
                   <div className="min-w-0 flex-1 rounded-xl bg-slate-50 px-3 py-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-900">
-                        {step.title}
+                        {locStep.title}
                       </span>
-                      {step.timeLabel && (
+                      {locStep.timeLabel && (
                         <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-blue-700 border border-slate-200">
-                          {step.timeLabel}
+                          {locStep.timeLabel}
                         </span>
                       )}
                     </div>
                     <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                      {step.detail}
+                      {locStep.detail}
                     </p>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -3150,7 +3324,7 @@ function VisualTripSheet({
             onClick={() => setShowMeta((v) => !v)}
             className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
           >
-            <span>Source</span>
+            <span>{t.sourceLabel}</span>
             <ChevronDown className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -3184,8 +3358,8 @@ function VisualTripSheet({
             />
             <span>
               {showAllEarlier
-                ? "Hide earlier stops"
-                : `Show ${earlierCollapseCount} earlier stops`}
+                ? t.hideEarlier
+                : t.showEarlier(earlierCollapseCount)}
             </span>
           </button>
         )}
@@ -3211,8 +3385,8 @@ function VisualTripSheet({
                     />
                     <span>
                       {showAllMiddle
-                        ? `Hide ${entry.count} stops in between`
-                        : `Show ${entry.count} stops in between${entry.span ? ` (${entry.span})` : ""}`}
+                        ? t.hideMiddle(entry.count)
+                        : t.showMiddle(entry.count, entry.span)}
                     </span>
                   </button>
                 </div>
@@ -3282,11 +3456,11 @@ function VisualTripSheet({
                         </span>
                       ) : isCurrentBus ? (
                         <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
-                          <Bus className="h-3 w-3" /> Bus should be here now
+                          <Bus className="h-3 w-3" /> {t.busHereNow}
                         </span>
                       ) : isDest ? (
                         <span className="font-semibold text-slate-600">
-                          Destination
+                          {t.destinationLabel}
                         </span>
                       ) : (
                         <span className="text-slate-500">{landmarkNote}</span>
