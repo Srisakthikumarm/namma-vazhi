@@ -203,7 +203,8 @@ const UI_TEXT = {
     yourStop: "Your stop",
     wrongTimingReport: "Wrong timing or stop? Report it",
     saveRoute: "Save route",
-    savedRoute: "Saved",
+    savedRoute: "Saved on Home",
+    savedRoutesTitle: "Saved Routes",
     remindMe: "Remind me 5m before",
     reminderSet: "Reminder set",
     howToGo: "Step-by-step & Feeder guide",
@@ -236,7 +237,8 @@ const UI_TEXT = {
     yourStop: "உங்கள் நிறுத்தம்",
     wrongTimingReport: "தவறான நேரம்? புகார் செய்யுங்கள்",
     saveRoute: "வழி சேமி",
-    savedRoute: "சேமிக்கப்பட்டது",
+    savedRoute: "முகப்பில் சேமிக்கப்பட்டது",
+    savedRoutesTitle: "சேமித்த வழிகள்",
     remindMe: "5 நிமி. முன் நினைவூட்டு",
     reminderSet: "நினைவூட்டல் அமைக்கப்பட்டது",
     howToGo: "படிப்படியான வழிகாட்டி",
@@ -1676,28 +1678,13 @@ export function MobileTransitApp({
               </button>
             </form>
 
-            {/* Quick 1-Tap Saved Routes & Recent Searches */}
-            {(savedRoutes.length > 0 || recentSearches.length > 0) &&
+            {/* Quick 1-Tap Recent Searches (Saved Routes now have a dedicated bar right below) */}
+            {recentSearches.length > 0 &&
               !searchResult &&
               !selectedRouteInfo &&
               !tripDetail && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5">
-                  {savedRoutes.map((sr) => (
-                    <button
-                      key={`saved-${sr.routeId}`}
-                      type="button"
-                      onClick={() => void loadTripDetail(sr.tripId, sr.boardStopId)}
-                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-800 hover:bg-blue-100 cursor-pointer"
-                    >
-                      <Bookmark className="h-3 w-3 fill-blue-600 text-blue-600" />
-                      <span>
-                        {sr.routeCode} → {sr.destination}
-                      </span>
-                    </button>
-                  ))}
-                  {recentSearches.length > 0 && (
-                    <History className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                  )}
+                  <History className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                   {recentSearches.map((item, idx) => (
                     <button
                       key={`${item.origin}-${item.dest}-${idx}`}
@@ -1727,6 +1714,53 @@ export function MobileTransitApp({
                 </div>
               )}
           </section>
+
+          {/* Dedicated Saved Routes Section (always easy to spot & manage on Home) */}
+          {savedRoutes.length > 0 &&
+            !searchResult &&
+            !selectedRouteInfo &&
+            !tripDetail &&
+            !loadingTrip && (
+              <section className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3 shadow-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-blue-950">
+                    <Bookmark className="h-3.5 w-3.5 fill-blue-600 text-blue-600" />
+                    <span>{t.savedRoutesTitle}</span>
+                    <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-800">
+                      {savedRoutes.length}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {savedRoutes.map((sr) => (
+                    <div
+                      key={`saved-${sr.routeId}`}
+                      className="inline-flex items-center rounded-xl border border-blue-200 bg-white shadow-xs overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void loadTripDetail(sr.tripId, sr.boardStopId)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-slate-800 hover:bg-blue-50 cursor-pointer"
+                      >
+                        <span className="rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                          {sr.routeCode}
+                        </span>
+                        <span className="max-w-[160px] truncate">{sr.destination}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleSaveRoute(sr)}
+                        aria-label={`Remove saved route ${sr.routeCode}`}
+                        title="Remove saved route"
+                        className="border-l border-blue-100 px-2 py-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
 
           {/* Search Error */}
           {searchError && (
@@ -2698,6 +2732,7 @@ function VisualTripSheet({
   );
   const [showMeta, setShowMeta] = useState(false);
   const [showAllEarlier, setShowAllEarlier] = useState(false);
+  const [showAllMiddle, setShowAllMiddle] = useState(false);
   const [showStepGuide, setShowStepGuide] = useState(hasFeederOrAuto);
   const [copiedShare, setCopiedShare] = useState(false);
   const [reminderSet, setReminderSet] = useState(false);
@@ -2706,6 +2741,7 @@ function VisualTripSheet({
 
   useEffect(() => {
     setShowAllEarlier(false);
+    setShowAllMiddle(false);
     setReminderSet(false);
     setReminderNotice(null);
     setShowStepGuide(hasFeederOrAuto);
@@ -2782,13 +2818,46 @@ function VisualTripSheet({
   const anchorIdx =
     currentBusIdx >= 0 ? Math.min(currentBusIdx, boardIdx) : boardIdx;
   const earlierCollapseCount = Math.max(0, anchorIdx - 1);
-  const visibleStops =
-    showAllEarlier || earlierCollapseCount < 2
-      ? detail.stops.map((s, idx) => ({ ts: s, idx }))
-      : detail.stops.slice(earlierCollapseCount).map((s, offset) => ({
-          ts: s,
-          idx: earlierCollapseCount + offset,
-        }));
+  const timelineStartIdx =
+    showAllEarlier || earlierCollapseCount < 2 ? 0 : earlierCollapseCount;
+
+  // Collapse long intermediate stops between Your Stop (or current bus stop) and Destination
+  const middleStartIdx = Math.max(boardIdx, currentBusIdx) + 1;
+  const middleEndIdx = destIdx - 1;
+  const middleCollapseCount =
+    middleEndIdx >= middleStartIdx ? middleEndIdx - middleStartIdx + 1 : 0;
+  const canCollapseMiddle = middleCollapseCount >= 4;
+  const middleTimeSpan =
+    canCollapseMiddle &&
+    detail.stops[middleStartIdx]?.scheduledDeparture &&
+    detail.stops[middleEndIdx]?.scheduledArrival
+      ? `${detail.stops[middleStartIdx].scheduledDeparture} – ${detail.stops[middleEndIdx].scheduledArrival}`
+      : null;
+
+  type TimelineEntry =
+    | { kind: "stop"; ts: TripStopWithMeta; idx: number }
+    | { kind: "middle_toggle"; count: number; span: string | null };
+
+  const timelineEntries: TimelineEntry[] = [];
+  for (let i = timelineStartIdx; i < detail.stops.length; i++) {
+    if (canCollapseMiddle && !showAllMiddle && i === middleStartIdx) {
+      timelineEntries.push({
+        kind: "middle_toggle",
+        count: middleCollapseCount,
+        span: middleTimeSpan,
+      });
+      i = middleEndIdx;
+      continue;
+    }
+    timelineEntries.push({ kind: "stop", ts: detail.stops[i], idx: i });
+    if (canCollapseMiddle && showAllMiddle && i === middleEndIdx) {
+      timelineEntries.push({
+        kind: "middle_toggle",
+        count: middleCollapseCount,
+        span: middleTimeSpan,
+      });
+    }
+  }
 
   const handleShare = async () => {
     const shareText = `Bus ${detail.route.routeCode} → ${destTitle}\nBoard at ${toReadableStopName(boardStopObj?.stop.name ?? "")} (${boardTime}) · Reach ${destTime}\nNamma Vazhi`;
@@ -3122,7 +3191,35 @@ function VisualTripSheet({
         )}
 
         <div className="relative pl-4 space-y-1">
-          {visibleStops.map(({ ts, idx }, vIdx) => {
+          {timelineEntries.map((entry, vIdx) => {
+            if (entry.kind === "middle_toggle") {
+              return (
+                <div key="middle-toggle" className="relative py-1">
+                  {vIdx < timelineEntries.length - 1 && (
+                    <span className="absolute -left-2.5 top-0 bottom-[-10px] w-0.5 bg-slate-200" />
+                  )}
+                  <span className="absolute -left-[13px] top-3.5 h-2 w-2 rounded-full bg-slate-300" />
+                  <button
+                    type="button"
+                    onClick={() => setShowAllMiddle((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        showAllMiddle ? "rotate-180" : ""
+                      }`}
+                    />
+                    <span>
+                      {showAllMiddle
+                        ? `Hide ${entry.count} stops in between`
+                        : `Show ${entry.count} stops in between${entry.span ? ` (${entry.span})` : ""}`}
+                    </span>
+                  </button>
+                </div>
+              );
+            }
+
+            const { ts, idx } = entry;
             const isBoard = idx === boardIdx;
             const isDest = idx === destIdx;
             const isCurrentBus = idx === currentBusIdx;
@@ -3134,16 +3231,18 @@ function VisualTripSheet({
               ts.timingReliable && (ts.scheduledArrival || ts.scheduledDeparture)
                 ? ts.scheduledArrival ?? ts.scheduledDeparture
                 : null;
+            const rawLandmark = ts.stop.landmark?.trim() ?? "";
             const landmarkNote =
-              ts.stop.landmark &&
-              !/bus stop|bus stand/i.test(ts.stop.landmark) &&
-              ts.stop.landmark.toLowerCase() !== ts.stop.district.toLowerCase()
-                ? ts.stop.landmark
+              rawLandmark &&
+              !/^(mtc|tnstc|setc|bus)?\s*(stop|stand|depot)?$/i.test(rawLandmark) &&
+              !/\b(mtc stop|bus stop|bus stand)\b/i.test(rawLandmark) &&
+              rawLandmark.toLowerCase() !== ts.stop.district.toLowerCase()
+                ? rawLandmark
                 : null;
 
             const rowContent = (
               <>
-                {vIdx < visibleStops.length - 1 && (
+                {vIdx < timelineEntries.length - 1 && (
                   <span className="absolute -left-2.5 top-5 bottom-[-10px] w-0.5 bg-slate-200" />
                 )}
                 <span
