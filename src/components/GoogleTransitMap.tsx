@@ -10,6 +10,7 @@ import {
   useMapsLibrary,
 } from "@vis.gl/react-google-maps";
 import { LocateFixed } from "lucide-react";
+import { toTamilPlaceText } from "@/lib/tamil-translit";
 import type { NearbyBusItem, NearbyStopSummary, TripStopWithMeta } from "@/lib/types";
 
 interface GoogleTransitMapProps {
@@ -38,6 +39,7 @@ interface GoogleTransitMapProps {
   onRadiusChange?: (radiusKm: number) => void;
   onLocateMe?: () => void;
   heightClass?: string;
+  lang?: "en" | "ta";
 }
 
 export interface BusMarkerCluster {
@@ -360,7 +362,9 @@ export function GoogleTransitMap({
   onRadiusChange,
   onLocateMe,
   heightClass = "h-64 sm:h-96",
+  lang = "en",
 }: GoogleTransitMapProps) {
+  const trPlace = (txt: string) => (lang === "ta" ? toTamilPlaceText(txt) : txt);
   const [activeStopPopup, setActiveStopPopup] = useState<NearbyStopSummary | null>(
     null
   );
@@ -452,9 +456,12 @@ export function GoogleTransitMap({
                 onCloseClick={() => setActiveStopPopup(null)}
               >
                 <div className="text-xs text-slate-900">
-                  <div className="font-bold">{activeStopPopup.stop.name}</div>
+                  <div className="font-bold">{trPlace(activeStopPopup.stop.name)}</div>
                   <div className="text-slate-600">
-                    {activeStopPopup.stop.district} · {activeStopPopup.walkMinutes} min walk
+                    {trPlace(activeStopPopup.stop.district)} ·{" "}
+                    {lang === "ta"
+                      ? `${activeStopPopup.walkMinutes} நிமி. நடை`
+                      : `${activeStopPopup.walkMinutes} min walk`}
                   </div>
                 </div>
               </InfoWindow>
@@ -483,14 +490,20 @@ export function GoogleTransitMap({
               <AdvancedMarker
                 key={cluster.id}
                 position={{ lat: cluster.lat, lng: cluster.lng }}
-                title={`${cluster.items.length} buses near here`}
+                title={
+                  lang === "ta"
+                    ? `${cluster.items.length} பேருந்துகள்`
+                    : `${cluster.items.length} buses near here`
+                }
                 onClick={() => {
                   setActiveStopPopup(null);
                   setActiveBusCluster(cluster);
                 }}
               >
                 <div className="rounded-full bg-blue-700 px-2.5 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md cursor-pointer">
-                  {cluster.items.length} buses
+                  {lang === "ta"
+                    ? `${cluster.items.length} பேருந்துகள்`
+                    : `${cluster.items.length} buses`}
                 </div>
               </AdvancedMarker>
             );
@@ -503,7 +516,9 @@ export function GoogleTransitMap({
             >
               <div className="min-w-[160px] max-w-[220px] space-y-1 text-xs text-slate-900">
                 <div className="font-bold text-slate-700">
-                  {activeBusCluster.items.length} buses near this stop
+                  {lang === "ta"
+                    ? `${activeBusCluster.items.length} பேருந்துகள்`
+                    : `${activeBusCluster.items.length} buses near this stop`}
                 </div>
                 {activeBusCluster.items.slice(0, 6).map((b) => (
                   <button
@@ -532,20 +547,21 @@ export function GoogleTransitMap({
             const isDest =
               s.stopId === destinationStopId ||
               (!destinationStopId && idx === coordRouteStops.length - 1);
+            const rawName = trPlace(s.stop.name);
             const destLabel =
-              s.stop.name.length > 18
-                ? `${s.stop.name.slice(0, 17)}…`
-                : s.stop.name;
+              rawName.length > 18
+                ? `${rawName.slice(0, 17)}…`
+                : rawName;
             return (
               <AdvancedMarker
                 key={`${s.stopId}-${s.stopSequence}-${idx}`}
                 position={{ lat: s.stop.lat!, lng: s.stop.lng! }}
-                title={`${s.stopSequence}. ${s.stop.name}${isTransfer ? " (Transfer Hub)" : ""}`}
+                title={`${s.stopSequence}. ${rawName}${isTransfer ? " (Transfer)" : ""}`}
               >
                 {isBoard ? (
                   <div className="flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md whitespace-nowrap">
                     <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                    <span>Your stop</span>
+                    <span>{lang === "ta" ? "உங்கள் நிறுத்தம்" : "Your stop"}</span>
                   </div>
                 ) : isDest ? (
                   <div className="flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md whitespace-nowrap">
@@ -592,13 +608,19 @@ export function GoogleTransitMap({
                   : "text-slate-600 hover:bg-slate-100"
                 }`}
             >
-              {km} km
+              {km} {lang === "ta" ? "கி.மீ." : "km"}
             </button>
           ))}
         </div>
       ) : (
         <div className="pointer-events-none absolute bottom-7 left-3 z-10 rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
-          {showRadius ? `Within ${radiusKm} km` : "Route Map"}
+          {showRadius
+            ? lang === "ta"
+              ? `${radiusKm} கி.மீ.`
+              : `Within ${radiusKm} km`
+            : lang === "ta"
+              ? "வழி வரைபடம்"
+              : "Route Map"}
         </div>
       )}
 

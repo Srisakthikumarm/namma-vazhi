@@ -1,7 +1,29 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+
+function useSyncedUiLang(): "en" | "ta" {
+  const [lang, setLang] = useState<"en" | "ta">("en");
+  useEffect(() => {
+    const sync = () => {
+      try {
+        const stored = window.localStorage.getItem("nv_ui_lang_v1");
+        setLang(stored === "ta" ? "ta" : "en");
+      } catch {
+        // Ignore storage errors
+      }
+    };
+    sync();
+    window.addEventListener("nv-lang-change", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("nv-lang-change", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  return lang;
+}
 
 interface LogoProps {
   className?: string;
@@ -98,6 +120,7 @@ export function NammaVazhiAdminLogo({ className = "h-10 w-10" }: LogoProps) {
  */
 export function HeaderBrandLink() {
   const router = useRouter();
+  const lang = useSyncedUiLang();
   const tapCountRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -124,12 +147,31 @@ export function HeaderBrandLink() {
       <NammaVazhiLogo className="h-9 w-9 shrink-0 shadow-xs transition-transform group-hover:scale-105" />
       <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2">
         <span className="text-base font-extrabold tracking-tight text-slate-900">
-          Namma Vazhi
+          {lang === "ta" ? "நம்ம வழி" : "Namma Vazhi"}
         </span>
         <span className="hidden sm:inline-flex rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
-          38 Districts · Town, Rural &amp; Interstate
+          {lang === "ta"
+            ? "38 மாவட்டங்கள் · நகரம், கிராமம் & மாநிலம்"
+            : "38 Districts · Town, Rural & Interstate"}
         </span>
       </div>
     </a>
+  );
+}
+
+export function HeaderScheduleBadge() {
+  const lang = useSyncedUiLang();
+  return (
+    <span
+      title={
+        lang === "ta"
+          ? "தமிழ்நாடு பேருந்து நேர அட்டவணையின் அடிப்படையில் கணிக்கப்படுகிறது"
+          : "Timings and bus positions are calculated from verified Tamil Nadu schedules (not live vehicle GPS)"
+      }
+      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+      {lang === "ta" ? "அட்டவணை நேரம்" : "Schedule-Based"}
+    </span>
   );
 }

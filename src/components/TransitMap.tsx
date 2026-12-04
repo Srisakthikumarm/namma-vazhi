@@ -30,6 +30,7 @@ interface TransitMapProps {
   onRadiusChange?: (radiusKm: number) => void;
   onLocateMe?: () => void;
   heightClass?: string;
+  lang?: "en" | "ta";
 }
 
 export function TransitMap(props: TransitMapProps) {
@@ -60,6 +61,7 @@ function LeafletTransitMap({
   onRadiusChange,
   onLocateMe,
   heightClass = "h-64 sm:h-96",
+  lang = "en",
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
@@ -327,13 +329,19 @@ function LeafletTransitMap({
                   : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              {km} km
+              {km} {lang === "ta" ? "கி.மீ." : "km"}
             </button>
           ))}
         </div>
       ) : (
         <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
-          {showRadius ? `Within ${radiusKm} km` : "Route Map"}
+          {showRadius
+            ? lang === "ta"
+              ? `${radiusKm} கி.மீ.`
+              : `Within ${radiusKm} km`
+            : lang === "ta"
+              ? "வழி வரைபடம்"
+              : "Route Map"}
         </div>
       )}
       {onLocateMe && (

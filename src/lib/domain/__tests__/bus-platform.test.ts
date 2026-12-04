@@ -11,6 +11,7 @@ import { buildCommuterInstructions, discoverNearbyBuses, haversineDistanceKm } f
 import { quickCreateBusServiceAdmin, quickUpdateBusServiceAdmin } from "@/lib/domain/quick-bus";
 import { searchRoutesAndServices } from "@/lib/domain/schedule";
 import { findBestFeederBusForTrip } from "@/lib/domain/transfers";
+import { toTamilPlaceText } from "@/lib/tamil-translit";
 
 function createTestDb(now = new Date("2026-11-30T11:15:00+05:30")) {
   return new BusDatabase(":memory:", now);
@@ -686,5 +687,15 @@ describe("Regional Bus Intelligence Platform MVP Domain Suite", () => {
       referenceNow: now,
     });
     expect(oldRes.status).toBe("no_matching_route");
+  });
+
+  it("Transliterates English bus stops, landmarks, and suffixes into Tamil cleanly", () => {
+    expect(toTamilPlaceText("Redhills Bus Terminus")).toBe("செங்குன்றம் பேருந்து முனையம்");
+    expect(toTamilPlaceText("M.G.R. Central")).toBe("எம்.ஜி.ஆர். சென்ட்ரல்");
+    expect(toTamilPlaceText("Island Ground")).toBe("தீவுத் திடல்");
+    expect(toTamilPlaceText("Periyamedu")).toBe("பெரியமேடு");
+    // Unknown rural village uses phonetic + Tamil suffix rules
+    const rural = toTamilPlaceText("Sengappalayam");
+    expect(rural).toMatch(/[\u0B80-\u0BFF]+பாளையம்$/);
   });
 });

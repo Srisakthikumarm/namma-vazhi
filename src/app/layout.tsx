@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
-import { HeaderBrandLink } from "@/components/BrandLogos";
+import { HeaderBrandLink, HeaderScheduleBadge } from "@/components/BrandLogos";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -31,13 +31,7 @@ export default function RootLayout({
             <HeaderBrandLink />
 
             <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span
-                title="Timings and bus positions are calculated from verified Tamil Nadu schedules (not live vehicle GPS)"
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
-                Schedule-Based
-              </span>
+              <HeaderScheduleBadge />
             </div>
           </div>
         </header>

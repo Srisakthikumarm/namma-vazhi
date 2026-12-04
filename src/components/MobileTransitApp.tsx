@@ -40,6 +40,7 @@ import type {
   TripDetailResponse,
   TripStopWithMeta,
 } from "@/lib/types";
+import { toTamilPlaceText } from "@/lib/tamil-translit";
 import { ReportBusModal } from "./ReportBusModal";
 import { StartupSplash } from "./StartupSplash";
 import { StatusBadge } from "./StatusBadge";
@@ -150,21 +151,30 @@ function toReadableStopName(raw: string): string {
     .join(" ");
 }
 
-function parseRouteDirection(routeName: string, headsign?: string): {
+function displayPlace(raw: string, lang: "en" | "ta"): string {
+  const readable = toReadableStopName(raw);
+  return lang === "ta" ? toTamilPlaceText(readable) : readable;
+}
+
+function parseRouteDirection(
+  routeName: string,
+  headsign?: string,
+  lang: "en" | "ta" = "en"
+): {
   origin: string | null;
   destination: string;
 } {
   const cleanName = routeName.replace(/^Route\s+[A-Za-z0-9-]+:\s*/i, "").trim();
   const parts = cleanName.split(/\s+(?:To|to|-|→)\s+/);
   if (parts.length >= 2) {
-    const origin = toReadableStopName(parts[0]);
-    const destination = toReadableStopName(parts.slice(1).join(" - "));
+    const origin = displayPlace(parts[0], lang);
+    const destination = displayPlace(parts.slice(1).join(" - "), lang);
     return {
       origin: origin || null,
-      destination: destination || toReadableStopName(headsign || cleanName),
+      destination: destination || displayPlace(headsign || cleanName, lang),
     };
   }
-  const destFallback = toReadableStopName(headsign || cleanName);
+  const destFallback = displayPlace(headsign || cleanName, lang);
   return { origin: null, destination: destFallback };
 }
 
@@ -195,20 +205,20 @@ function localizeStepForDisplay(
   if (step.kind === "walk") {
     const mWalk = step.title.match(/Walk\s+~?(\d+)\s*min\s+to\s+(.+)/i);
     if (mWalk) {
-      title = `${mWalk[2]} நிறுத்தத்திற்கு ~${mWalk[1]} நிமி. நடக்கவும்`;
+      title = `${displayPlace(mWalk[2], "ta")} நிறுத்தத்திற்கு ~${mWalk[1]} நிமி. நடக்கவும்`;
     } else if (/Take Auto \/ Feeder/i.test(step.title)) {
       title = step.title
         .replace(/Take Auto \/ Feeder/i, "ஆட்டோ / இணைப்பு பேருந்து")
-        .replace(/\bto\b/i, "→");
+        .replace(/\bto\s+(.+)$/i, (_, st) => `→ ${displayPlace(st, "ta")}`);
     } else if (/Walk \((\d+)m\) or Auto \((\d+)m\) to (.+)/i.test(step.title)) {
       title = step.title.replace(
         /Walk \((\d+)m\) or Auto \((\d+)m\) to (.+)/i,
-        "$3-க்கு நடை ($1 நிமி.) அல்லது ஆட்டோ ($2 நிமி.)"
+        (_, w, a, st) => `${displayPlace(st, "ta")}-க்கு நடை (${w} நிமி.) அல்லது ஆட்டோ (${a} நிமி.)`
       );
     } else if (/^At\s+/i.test(step.title)) {
-      title = step.title.replace(/^At\s+/i, "") + " நிறுத்தத்தில் உள்ளீர்கள்";
+      title = `${displayPlace(step.title.replace(/^At\s+/i, ""), "ta")} நிறுத்தத்தில் உள்ளீர்கள்`;
     } else if (/^Reach\s+/i.test(step.title)) {
-      title = step.title.replace(/^Reach\s+/i, "") + " நிறுத்தத்தை அடையவும்";
+      title = `${displayPlace(step.title.replace(/^Reach\s+/i, ""), "ta")} நிறுத்தத்தை அடையவும்`;
     }
     if (timeLabel) {
       timeLabel = timeLabel
@@ -218,13 +228,13 @@ function localizeStepForDisplay(
         .replace(/Walk/gi, "நடை");
     }
     detail = detail
-      .replace(/Walk (\d+) m \(~?(\d+) min\) from your live location to ([^.]+)\./i, "$3 நிறுத்தத்திற்கு $1 மீ (~$2 நிமி. நடை).")
+      .replace(/Walk (\d+) m \(~?(\d+) min\) from your live location to ([^(.]+)(?:\([^)]*\))?\./i, (_, m, w, st) => `${displayPlace(st, "ta")} நிறுத்தத்திற்கு ${m} மீ (~${w} நிமி. நடை).`)
       .replace(/Leave now — (\d+) min buffer before bus arrival\./i, "இப்போது கிளம்புங்கள் — $1 நிமி. கூடுதல் நேரம் உள்ளது.")
       .replace(/Tight connection: bus expected in (\d+) min \(~?(\d+) min walk\)\./i, "நெருக்கமான நேரம்: பேருந்து $1 நிமிடத்தில் வருகிறது (~$2 நிமி. நடை).");
   } else if (step.kind === "board") {
     title = step.title.replace(/^Catch Bus\s+/i, "பேருந்து ஏறுங்கள்: ");
     detail = detail
-      .replace(/^Board Bus ([^\s]+) towards ([^.]+)\./i, "பேருந்து $1 ($2 வழி) ஏறவும்.")
+      .replace(/^Board Bus ([^\s]+) towards ([^.]+)\./i, (_, code, head) => `பேருந்து ${code} (${displayPlace(head, "ta")} வழி) ஏறவும்.`)
       .replace(/Expected at (\d{2}:\d{2}) \(in (\d+) min\)\./i, "$1-க்கு வருகிறது ($2 நிமிடத்தில்).")
       .replace(/Scheduled time: (\d{2}:\d{2})\./i, "நேரம்: $1.");
   } else if (step.kind === "ride") {
@@ -236,12 +246,12 @@ function localizeStepForDisplay(
     if (timeLabel) timeLabel = timeLabel.replace(/\bmin\b/gi, "நிமி.");
     detail = detail.replace(
       /^Estimated between (.+) and (.+?)(?:\s*\((\d+%)\))?\.?$/i,
-      "$1 மற்றும் $2 இடையே உள்ளது ($3)."
+      (_, s1, s2, pct) => `${displayPlace(s1, "ta")} மற்றும் ${displayPlace(s2, "ta")} இடையே உள்ளது${pct ? ` (${pct})` : ""}.`
     );
   } else if (step.kind === "alight") {
-    title = step.title.replace(/^Get off at\s+/i, "இறங்கும் இடம்: ");
+    title = `இறங்கும் இடம்: ${displayPlace(step.title.replace(/^Get off at\s+/i, ""), "ta")}`;
     detail = detail
-      .replace(/Alight at ([^.]+)\./i, "$1-ல் இறங்கவும்.")
+      .replace(/Alight at ([^.(]+)(?:\([^)]*\))?\./i, (_, st) => `${displayPlace(st, "ta")}-ல் இறங்கவும்.`)
       .replace(/Scheduled arrival (\d{2}:\d{2})\./i, "சேரும் நேரம்: $1.");
   }
 
@@ -334,6 +344,8 @@ const UI_TEXT = {
     missingBusBar: "Missing bus or wrong time?",
     reportAddBus: "Report / Add Bus",
     fromOriginPrefix: (o: string) => `From ${o}`,
+    tapToSetStop: "Tap to set as your boarding stop",
+    appFooter: "Namma Vazhi · Tamil Nadu Public Transit Network",
   },
   ta: {
     nearMe: "அருகில்",
@@ -404,6 +416,8 @@ const UI_TEXT = {
     missingBusBar: "பேருந்து இல்லையா / தவறான நேரமா?",
     reportAddBus: "புகார் / பேருந்து சேர்",
     fromOriginPrefix: (o: string) => `${o} இலிருந்து`,
+    tapToSetStop: "உங்கள் நிறுத்தமாக மாற்றத் தட்டவும்",
+    appFooter: "நம்ம வழி · தமிழ்நாடு பொதுப் போக்குவரத்து",
   },
 } as const;
 
@@ -561,6 +575,8 @@ export function MobileTransitApp({
 
   useEffect(() => {
     try {
+      const savedLang = window.localStorage.getItem("nv_ui_lang_v1");
+      if (savedLang === "ta" || savedLang === "en") setUiLang(savedLang);
       const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
@@ -573,6 +589,16 @@ export function MobileTransitApp({
       }
     } catch {
       // Ignore storage errors in private browsing
+    }
+  }, []);
+
+  const changeUiLang = useCallback((nextLang: "en" | "ta") => {
+    setUiLang(nextLang);
+    try {
+      window.localStorage.setItem("nv_ui_lang_v1", nextLang);
+      window.dispatchEvent(new Event("nv-lang-change"));
+    } catch {
+      // Ignore storage errors
     }
   }, []);
 
@@ -1417,6 +1443,7 @@ export function MobileTransitApp({
               void fetchNearby(userLat, userLng, selectedStopFilter, false, km);
             }}
             onLocateMe={requestGpsLocation}
+            lang={uiLang}
             heightClass="h-48 sm:h-68 lg:h-[calc(100vh-104px)]"
           />
         </div>
@@ -1476,7 +1503,7 @@ export function MobileTransitApp({
               >
                 <button
                   type="button"
-                  onClick={() => setUiLang("en")}
+                  onClick={() => changeUiLang("en")}
                   className={`rounded-lg px-2 py-1 transition cursor-pointer ${
                     uiLang === "en" ? "bg-slate-900 text-white" : "text-slate-600"
                   }`}
@@ -1485,7 +1512,7 @@ export function MobileTransitApp({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setUiLang("ta")}
+                  onClick={() => changeUiLang("ta")}
                   className={`rounded-lg px-2 py-1 transition cursor-pointer ${
                     uiLang === "ta" ? "bg-slate-900 text-white" : "text-slate-600"
                   }`}
@@ -1653,20 +1680,26 @@ export function MobileTransitApp({
                           >
                             <div className="min-w-0">
                               <div className="truncate font-semibold text-slate-900">
-                                {s.name}
+                                {displayPlace(s.name, uiLang)}
                               </div>
                               <div className="text-[11px] text-slate-500">
                                 {/bus stand|bus station|terminus|terminal|hub|cmbt|kcbt/i.test(
                                   `${s.name} ${s.landmark ?? ""}`
                                 )
-                                  ? "Bus Stand · "
-                                  : "Bus Stop · "}
-                                {s.town !== s.district && s.town !== s.name ? `${s.town} · ` : ""}
-                                {s.district} Dist.
+                                  ? uiLang === "ta"
+                                    ? "பேருந்து நிலையம் · "
+                                    : "Bus Stand · "
+                                  : uiLang === "ta"
+                                    ? "பேருந்து நிறுத்தம் · "
+                                    : "Bus Stop · "}
+                                {s.town !== s.district && s.town !== s.name
+                                  ? `${displayPlace(s.town, uiLang)} · `
+                                  : ""}
+                                {displayPlace(s.district, uiLang)}
                               </div>
                             </div>
                             <span className="ml-2 shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                              {s.district}
+                              {displayPlace(s.district, uiLang)}
                             </span>
                           </button>
                         </li>
@@ -1759,7 +1792,7 @@ export function MobileTransitApp({
                                   {r.routeCode}
                                 </span>
                                 <span className="truncate font-semibold text-slate-900">
-                                  {r.name}
+                                  {displayPlace(r.name, uiLang)}
                                 </span>
                               </button>
                             ))}
@@ -1906,7 +1939,9 @@ export function MobileTransitApp({
                         <span className="rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
                           {sr.routeCode}
                         </span>
-                        <span className="max-w-[160px] truncate">{sr.destination}</span>
+                        <span className="max-w-[160px] truncate">
+                          {displayPlace(sr.destination, uiLang)}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -2229,7 +2264,8 @@ export function MobileTransitApp({
                         </div>
 
                         <div className="mt-1 truncate text-[11px] text-slate-500">
-                          {m.originStop.stop.name} → {m.destinationStop.stop.name}
+                          {displayPlace(m.originStop.stop.name, uiLang)} →{" "}
+                          {displayPlace(m.destinationStop.stop.name, uiLang)}
                         </div>
                       </button>
                     );
@@ -2526,9 +2562,10 @@ export function MobileTransitApp({
                           : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
                       }`}
                     >
-                      <span>{toReadableStopName(s.stop.name)}</span>
+                      <span>{displayPlace(s.stop.name, uiLang)}</span>
                       <span className="text-[10px] font-bold text-slate-400">
-                        {s.walkMinutes}m
+                        {s.walkMinutes}
+                        {uiLang === "ta" ? "நி." : "m"}
                       </span>
                     </button>
                   ))}
@@ -2567,7 +2604,8 @@ export function MobileTransitApp({
                   }) => {
                     const dir = parseRouteDirection(
                       bus.routeName || bus.headsign,
-                      bus.headsign
+                      bus.headsign,
+                      uiLang
                     );
                     const isMissed = catchability === "missed";
                     const cardDimmed = isPastBus || isMissed;
@@ -2642,7 +2680,7 @@ export function MobileTransitApp({
                                 {bus.walkMinutes} {t.walkUnit}
                               </span>
                               <span className="truncate font-medium text-slate-700">
-                                {toReadableStopName(bus.nearestStop.name)}
+                                {displayPlace(bus.nearestStop.name, uiLang)}
                               </span>
                             </div>
                             {!isPastBus && (
@@ -2730,7 +2768,7 @@ export function MobileTransitApp({
               }}
               className="text-[11px] font-medium text-slate-400 hover:text-slate-500 select-none cursor-default"
             >
-              Namma Vazhi · Tamil Nadu Public Transit Network
+              {t.appFooter}
             </button>
           </footer>
         </div>
@@ -2921,11 +2959,11 @@ function VisualTripSheet({
     : detail.stops.length - 1;
   const destIdx = rawDestIdx >= 0 ? rawDestIdx : detail.stops.length - 1;
 
-  const dir = parseRouteDirection(detail.route.name, detail.trip.headsign);
+  const dir = parseRouteDirection(detail.route.name, detail.trip.headsign, lang);
   const boardStopObj = detail.stops[boardIdx] ?? detail.stops[0];
   const destStopObj = detail.stops[destIdx] ?? detail.stops[detail.stops.length - 1];
   const destTitle = destStopObj
-    ? toReadableStopName(destStopObj.stop.name)
+    ? displayPlace(destStopObj.stop.name, lang)
     : dir.destination;
   const shortDestTitle =
     destTitle.length > 16 ? `${destTitle.slice(0, 15)}…` : destTitle;
@@ -3445,14 +3483,18 @@ function VisualTripSheet({
                           : "text-slate-900"
                     }`}
                   >
-                    {toReadableStopName(ts.stop.name)}
+                    {displayPlace(ts.stop.name, lang)}
                   </div>
                   {(isBoard || isCurrentBus || isDest || landmarkNote) && (
                     <div className="text-[11px]">
                       {isBoard ? (
                         <span className="font-bold text-blue-700">
                           {t.yourStop}
-                          {walkMinutes != null ? ` · ${walkMinutes} min walk` : ""}
+                          {walkMinutes != null
+                            ? lang === "ta"
+                              ? ` · ${walkMinutes} நிமி. நடை`
+                              : ` · ${walkMinutes} min walk`
+                            : ""}
                         </span>
                       ) : isCurrentBus ? (
                         <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
@@ -3463,7 +3505,9 @@ function VisualTripSheet({
                           {t.destinationLabel}
                         </span>
                       ) : (
-                        <span className="text-slate-500">{landmarkNote}</span>
+                        <span className="text-slate-500">
+                          {landmarkNote ? displayPlace(landmarkNote, lang) : null}
+                        </span>
                       )}
                     </div>
                   )}
@@ -3485,7 +3529,7 @@ function VisualTripSheet({
                 key={`${ts.stopId}-${ts.stopSequence}`}
                 type="button"
                 onClick={() => onSelectBoardingStop(ts.stopId)}
-                title="Tap to set as your boarding stop"
+                title={t.tapToSetStop}
                 className={`relative flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition-colors hover:bg-slate-100/80 cursor-pointer ${
                   isCurrentBus ? "bg-emerald-50/70" : ""
                 }`}
