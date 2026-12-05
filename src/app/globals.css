@@ -47,3 +47,26 @@ body {
 .nv-progress-sweep {
   animation: nvProgressSweep 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (max-width: 1023px) {
+  body[data-mobile-trip-active="true"] {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body[data-mobile-trip-active="true"] > header {
+    display: none;
+  }
+
+  body[data-mobile-trip-active="true"] > main {
+    padding: 0;
+  }
+}

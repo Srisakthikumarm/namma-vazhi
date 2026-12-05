@@ -9,7 +9,7 @@ import {
   useMap,
   useMapsLibrary,
 } from "@vis.gl/react-google-maps";
-import { LocateFixed } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, LocateFixed, Share2 } from "lucide-react";
 import { toTamilPlaceText } from "@/lib/tamil-translit";
 import type { NearbyBusItem, NearbyStopSummary, TripStopWithMeta } from "@/lib/types";
 
@@ -40,6 +40,12 @@ interface GoogleTransitMapProps {
   onLocateMe?: () => void;
   heightClass?: string;
   lang?: "en" | "ta";
+  isMobile?: boolean;
+  boardingWalkMinutes?: number | null;
+  onFloatingBack?: () => void;
+  onFloatingShare?: () => void;
+  floatingCopied?: boolean;
+  backLabel?: string;
 }
 
 export interface BusMarkerCluster {
@@ -118,6 +124,12 @@ function decodePolyline(encoded: string): Array<{ lat: number; lng: number }> {
   return poly;
 }
 
+function approxKmCoords(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const dLat = (lat2 - lat1) * 111.32;
+  const dLng = (lng2 - lng1) * 111.32 * Math.cos((lat1 * Math.PI) / 180);
+  return Math.sqrt(dLat * dLat + dLng * dLng);
+}
+
 function RouteAndRadiusOverlay({
   centerLat,
   centerLng,
@@ -128,6 +140,7 @@ function RouteAndRadiusOverlay({
   boardingStopId,
   destinationStopId,
   estimatedBusPosition,
+  isMobile,
 }: {
   centerLat: number;
   centerLng: number;
@@ -143,6 +156,7 @@ function RouteAndRadiusOverlay({
     label: string;
     shortLabel?: string;
   } | null;
+  isMobile: boolean;
 }) {
   const map = useMap();
   const mapsLib = useMapsLibrary("maps");
@@ -240,6 +254,7 @@ function RouteAndRadiusOverlay({
     let circle: google.maps.Circle | null = null;
     let polyline: google.maps.Polyline | null = null;
     let secondaryPolyline: google.maps.Polyline | null = null;
+    let walkPolyline: google.maps.Polyline | null = null;
 
     if (showRadius) {
       circle = new mapsLib.Circle({
@@ -301,6 +316,35 @@ function RouteAndRadiusOverlay({
       } else {
         for (const p of activePath) bounds.extend(p);
       }
+      // Draw dashed walk path from user pin to boarding stop when within walkable distance
+      const boardStop = boardIdx >= 0 ? coordStops[boardIdx] : coordStops[0];
+      if (
+        boardStop?.stop.lat != null &&
+        boardStop?.stop.lng != null &&
+        approxKmCoords(centerLat, centerLng, boardStop.stop.lat, boardStop.stop.lng) <= 3.5
+      ) {
+        walkPolyline = new mapsLib.Polyline({
+          map,
+          path: [
+            { lat: centerLat, lng: centerLng },
+            { lat: boardStop.stop.lat, lng: boardStop.stop.lng },
+          ],
+          strokeOpacity: 0,
+          icons: [
+            {
+              icon: {
+                path: "M 0,-1 0,1",
+                strokeOpacity: 0.9,
+                strokeColor: "#2563eb",
+                scale: 3,
+              },
+              offset: "0",
+              repeat: "12px",
+            },
+          ],
+        });
+        bounds.extend({ lat: centerLat, lng: centerLng });
+      }
       hasBounds = true;
     }
 
@@ -325,7 +369,12 @@ function RouteAndRadiusOverlay({
     }
 
     if (hasBounds) {
-      map.fitBounds(bounds, 48);
+      map.fitBounds(bounds, {
+        top: isMobile ? 54 : 44,
+        right: 36,
+        bottom: 40,
+        left: 36,
+      });
     } else {
       map.panTo({ lat: centerLat, lng: centerLng });
       map.setZoom(radiusKm <= 5 ? 13 : radiusKm <= 12 ? 12 : 11);
@@ -335,8 +384,9 @@ function RouteAndRadiusOverlay({
       circle?.setMap(null);
       polyline?.setMap(null);
       secondaryPolyline?.setMap(null);
+      walkPolyline?.setMap(null);
     };
-  }, [map, mapsLib, coreLib, centerLat, centerLng, radiusKm, showRadius, routeStops, secondaryRouteStops, roadPath, secondaryRoadPath, boardingStopId, destinationStopId, estimatedBusPosition]);
+  }, [map, mapsLib, coreLib, centerLat, centerLng, radiusKm, showRadius, routeStops, secondaryRouteStops, roadPath, secondaryRoadPath, boardingStopId, destinationStopId, estimatedBusPosition, isMobile]);
 
   return null;
 }
@@ -363,8 +413,15 @@ export function GoogleTransitMap({
   onLocateMe,
   heightClass = "h-64 sm:h-96",
   lang = "en",
+  isMobile = false,
+  boardingWalkMinutes = null,
+  onFloatingBack,
+  onFloatingShare,
+  floatingCopied = false,
+  backLabel,
 }: GoogleTransitMapProps) {
   const trPlace = (txt: string) => (lang === "ta" ? toTamilPlaceText(txt) : txt);
+  const [radiusMenuOpen, setRadiusMenuOpen] = useState(false);
   const [activeStopPopup, setActiveStopPopup] = useState<NearbyStopSummary | null>(
     null
   );
@@ -391,6 +448,10 @@ export function GoogleTransitMap({
           gestureHandling="greedy"
           clickableIcons={false}
           disableDefaultUI={false}
+          mapTypeControl={false}
+          streetViewControl={false}
+          fullscreenControl={!isMobile}
+          zoomControl={!isMobile}
           internalUsageAttributionIds={["gmp_git_agentskills_v1"]}
           onClick={(e) => {
             if (e.detail.latLng) {
@@ -408,21 +469,33 @@ export function GoogleTransitMap({
             boardingStopId={boardingStopId}
             destinationStopId={destinationStopId}
             estimatedBusPosition={estimatedBusPosition}
+            isMobile={isMobile}
           />
 
-          {/* User location pin */}
+          {/* User location pin ("You" dot, clearly separate from boarding stop) */}
           <AdvancedMarker
             position={{ lat: centerLat, lng: centerLng }}
-            title="Your Location"
+            title={lang === "ta" ? "நீங்கள்" : "You"}
           >
-            <div className="h-4 w-4 rounded-full bg-blue-600 border-[3px] border-white shadow-md ring-4 ring-blue-500/25" />
+            <div className="relative flex flex-col items-center">
+              <div className="h-4 w-4 rounded-full bg-blue-600 border-[3px] border-white shadow-md ring-4 ring-blue-500/25" />
+              {showingFocusedRoute && (
+                <span className="mt-0.5 rounded-full bg-blue-600 px-1.5 py-[1px] text-[9px] font-extrabold text-white shadow-xs">
+                  {lang === "ta" ? "நீங்கள்" : "You"}
+                </span>
+              )}
+            </div>
           </AdvancedMarker>
 
-          {/* Nearby stops (hidden when focused on a selected route) */}
+          {/* Nearby stops (label nearest stop clearly so pins aren't mysterious) */}
           {!showingFocusedRoute &&
-            nearbyStops.map((item) => {
+            nearbyStops.map((item, idx) => {
               if (item.stop.lat == null || item.stop.lng == null) return null;
               const isSelected = item.stop.stopId === selectedStopId;
+              const showNearestPill = idx === 0 || isSelected;
+              const shortStop = trPlace(item.stop.name);
+              const labelStop =
+                shortStop.length > 16 ? `${shortStop.slice(0, 15)}…` : shortStop;
               return (
                 <AdvancedMarker
                   key={item.stop.stopId}
@@ -434,12 +507,19 @@ export function GoogleTransitMap({
                     onStopSelect?.(item.stop.stopId);
                   }}
                 >
-                  <div
-                    className={`rounded-full border-2 border-white shadow-sm ${isSelected
-                        ? "h-4 w-4 bg-blue-600"
-                        : "h-3 w-3 bg-slate-800"
-                      }`}
-                  />
+                  <div className="flex flex-col items-center">
+                    <div
+                      className={`rounded-full border-2 border-white shadow-sm ${isSelected
+                          ? "h-4 w-4 bg-blue-600"
+                          : "h-3 w-3 bg-slate-800"
+                        }`}
+                    />
+                    {showNearestPill && (
+                      <span className="mt-0.5 whitespace-nowrap rounded-full border border-slate-200/90 bg-white/95 px-1.5 py-[1px] text-[9px] font-bold text-slate-800 shadow-xs">
+                        {labelStop} · {item.walkMinutes} {lang === "ta" ? "நி." : "min"}
+                      </span>
+                    )}
+                  </div>
                 </AdvancedMarker>
               );
             })}
@@ -559,9 +639,16 @@ export function GoogleTransitMap({
                 title={`${s.stopSequence}. ${rawName}${isTransfer ? " (Transfer)" : ""}`}
               >
                 {isBoard ? (
-                  <div className="flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md whitespace-nowrap">
-                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                    <span>{lang === "ta" ? "உங்கள் நிறுத்தம்" : "Your stop"}</span>
+                  <div className="flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-slate-900 border-2 border-slate-900 shadow-md whitespace-nowrap">
+                    <span className="h-2 w-2 rounded-full bg-slate-900 ring-2 ring-white" />
+                    <span>
+                      {rawName.length > 16 ? `${rawName.slice(0, 15)}…` : rawName}
+                      {boardingWalkMinutes != null
+                        ? lang === "ta"
+                          ? ` · ${boardingWalkMinutes} நிமி. நடை`
+                          : ` · ${boardingWalkMinutes} min walk`
+                        : ""}
+                    </span>
                   </div>
                 ) : isDest ? (
                   <div className="flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md whitespace-nowrap">
@@ -588,7 +675,7 @@ export function GoogleTransitMap({
               }}
               title={estimatedBusPosition.label}
             >
-              <div className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white border-2 border-white shadow-md whitespace-nowrap">
+              <div className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-slate-900 border-2 border-dashed border-slate-900 shadow-md whitespace-nowrap">
                 {estimatedBusPosition.shortLabel || "Bus"}
               </div>
             </AdvancedMarker>
@@ -596,31 +683,73 @@ export function GoogleTransitMap({
         </Map>
       </APIProvider>
 
-      {showRadius && onRadiusChange ? (
-        <div className="absolute bottom-7 left-3 z-10 flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 p-0.5 shadow-sm backdrop-blur">
-          {[2, 5, 10].map((km) => (
+      {onFloatingBack && (
+        <button
+          type="button"
+          onClick={onFloatingBack}
+          aria-label={backLabel ?? "Back"}
+          className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-md backdrop-blur hover:bg-white cursor-pointer"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>{backLabel ?? (lang === "ta" ? "பின்னால்" : "Back")}</span>
+        </button>
+      )}
+
+      {onFloatingShare && (
+        <button
+          type="button"
+          onClick={onFloatingShare}
+          aria-label={lang === "ta" ? "பகிர்" : "Share"}
+          className="absolute top-3 right-3 z-10 inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-md backdrop-blur hover:bg-white cursor-pointer"
+        >
+          {floatingCopied ? (
+            <>
+              <Check className="h-3.5 w-3.5 text-emerald-600" />
+              <span>{lang === "ta" ? "நகலெடுக்கப்பட்டது" : "Copied"}</span>
+            </>
+          ) : (
+            <>
+              <Share2 className="h-3.5 w-3.5" />
+              <span>{lang === "ta" ? "பகிர்" : "Share"}</span>
+            </>
+          )}
+        </button>
+      )}
+
+      {showRadius && onRadiusChange && !showingFocusedRoute && (
+        <div className={`absolute ${isMobile ? "top-2.5 left-2.5" : "bottom-7 left-3"} z-10`}>
+          <div className="relative">
             <button
-              key={km}
               type="button"
-              onClick={() => onRadiusChange(km)}
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${radiusKm === km
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:bg-slate-100"
-                }`}
+              onClick={() => setRadiusMenuOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-800 shadow-sm backdrop-blur hover:bg-white cursor-pointer"
             >
-              {km} {lang === "ta" ? "கி.மீ." : "km"}
+              <span>
+                {lang === "ta" ? `${radiusKm} கி.மீ.க்குள்` : `Within ${radiusKm} km`}
+              </span>
+              <ChevronDown className="h-3 w-3 text-slate-500" />
             </button>
-          ))}
-        </div>
-      ) : (
-        <div className="pointer-events-none absolute bottom-7 left-3 z-10 rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
-          {showRadius
-            ? lang === "ta"
-              ? `${radiusKm} கி.மீ.`
-              : `Within ${radiusKm} km`
-            : lang === "ta"
-              ? "வழி வரைபடம்"
-              : "Route Map"}
+            {radiusMenuOpen && (
+              <div className="mt-1 flex items-center gap-1 rounded-full border border-slate-200 bg-white p-0.5 shadow-md">
+                {[2, 5, 10].map((km) => (
+                  <button
+                    key={km}
+                    type="button"
+                    onClick={() => {
+                      onRadiusChange(km);
+                      setRadiusMenuOpen(false);
+                    }}
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${radiusKm === km
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                  >
+                    {km} {lang === "ta" ? "கி.மீ." : "km"}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -628,10 +757,10 @@ export function GoogleTransitMap({
         <button
           type="button"
           onClick={onLocateMe}
-          title="Center on my location"
-          className="absolute bottom-6 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-blue-600 shadow-md border border-slate-200 hover:bg-blue-50 cursor-pointer"
+          title={lang === "ta" ? "என் இடத்திற்கு மையப்படுத்து" : "Center on my location"}
+          className={`absolute ${isMobile ? "bottom-4 right-3 h-9 w-9" : "bottom-6 right-3 h-10 w-10"} z-10 flex items-center justify-center rounded-full bg-white text-blue-600 shadow-md border border-slate-200 hover:bg-blue-50 cursor-pointer`}
         >
-          <LocateFixed className="h-5 w-5" />
+          <LocateFixed className={isMobile ? "h-4.5 w-4.5" : "h-5 w-5"} />
         </button>
       )}
     </div>

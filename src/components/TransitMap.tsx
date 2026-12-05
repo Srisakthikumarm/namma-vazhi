@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { LocateFixed } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Check, ChevronDown, LocateFixed, Share2 } from "lucide-react";
 import type { NearbyBusItem, NearbyStopSummary, TripStopWithMeta } from "@/lib/types";
 import { clusterNearbyBuses, GoogleTransitMap } from "./GoogleTransitMap";
 
@@ -31,6 +31,12 @@ interface TransitMapProps {
   onLocateMe?: () => void;
   heightClass?: string;
   lang?: "en" | "ta";
+  isMobile?: boolean;
+  boardingWalkMinutes?: number | null;
+  onFloatingBack?: () => void;
+  onFloatingShare?: () => void;
+  floatingCopied?: boolean;
+  backLabel?: string;
 }
 
 export function TransitMap(props: TransitMapProps) {
@@ -62,10 +68,16 @@ function LeafletTransitMap({
   onLocateMe,
   heightClass = "h-64 sm:h-96",
   lang = "en",
+  isMobile = false,
+  onFloatingBack,
+  onFloatingShare,
+  floatingCopied = false,
+  backLabel,
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
   const layerGroupRef = useRef<import("leaflet").LayerGroup | null>(null);
+  const [radiusMenuOpen, setRadiusMenuOpen] = useState(false);
 
   const onMapClickRef = useRef(onMapClick);
   const onStopSelectRef = useRef(onStopSelect);
@@ -274,7 +286,7 @@ function LeafletTransitMap({
           const busLabel = estimatedBusPosition.shortLabel || "Bus";
           const estIcon = L.divIcon({
             className: "",
-            html: `<div style="background:#059669;color:#fff;font-weight:800;font-size:11px;padding:2px 8px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);white-space:nowrap;">${busLabel}</div>`,
+            html: `<div style="background:#ffffff;color:#0f172a;font-weight:800;font-size:11px;padding:2px 8px;border-radius:9999px;border:2px dashed #0f172a;box-shadow:0 2px 8px rgba(0,0,0,0.22);white-space:nowrap;">${busLabel}</div>`,
             iconSize: [52, 22],
             iconAnchor: [26, 11],
           });
@@ -282,7 +294,7 @@ function LeafletTransitMap({
             icon: estIcon,
           })
             .bindPopup(
-              `<strong>Bus Position (Estimated)</strong><br/><span style="font-size:11px;">${estimatedBusPosition.label}</span>`
+              `<strong>Scheduled Bus Position</strong><br/><span style='font-size:11px;'>${estimatedBusPosition.label}</span>`
             )
             .addTo(group);
         }
@@ -311,47 +323,89 @@ function LeafletTransitMap({
     estimatedBusPosition,
   ]);
 
+  const showingFocusedRoute = routeStops.some((s) => s.stop.lat != null && s.stop.lng != null);
+
   return (
     <div
       className={`relative w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-xs ${heightClass}`}
     >
       <div ref={containerRef} className="h-full w-full" />
-      {showRadius && onRadiusChange ? (
-        <div className="absolute bottom-3 left-3 z-[400] flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 p-0.5 shadow-sm backdrop-blur">
-          {[2, 5, 10].map((km) => (
+      {onFloatingBack && (
+        <button
+          type="button"
+          onClick={onFloatingBack}
+          aria-label={backLabel ?? "Back"}
+          className="absolute top-3 left-3 z-[400] inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-md backdrop-blur hover:bg-white cursor-pointer"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>{backLabel ?? (lang === "ta" ? "பின்னால்" : "Back")}</span>
+        </button>
+      )}
+      {onFloatingShare && (
+        <button
+          type="button"
+          onClick={onFloatingShare}
+          aria-label={lang === "ta" ? "பகிர்" : "Share"}
+          className="absolute top-3 right-3 z-[400] inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-md backdrop-blur hover:bg-white cursor-pointer"
+        >
+          {floatingCopied ? (
+            <>
+              <Check className="h-3.5 w-3.5 text-emerald-600" />
+              <span>{lang === "ta" ? "நகலெடுக்கப்பட்டது" : "Copied"}</span>
+            </>
+          ) : (
+            <>
+              <Share2 className="h-3.5 w-3.5" />
+              <span>{lang === "ta" ? "பகிர்" : "Share"}</span>
+            </>
+          )}
+        </button>
+      )}
+      {showRadius && onRadiusChange && !showingFocusedRoute && (
+        <div className={`absolute ${isMobile ? "top-2.5 left-2.5" : "bottom-3 left-3"} z-[400]`}>
+          <div className="relative">
             <button
-              key={km}
               type="button"
-              onClick={() => onRadiusChange(km)}
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
-                radiusKm === km
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:bg-slate-100"
-              }`}
+              onClick={() => setRadiusMenuOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-800 shadow-sm backdrop-blur hover:bg-white cursor-pointer"
             >
-              {km} {lang === "ta" ? "கி.மீ." : "km"}
+              <span>
+                {lang === "ta" ? `${radiusKm} கி.மீ.க்குள்` : `Within ${radiusKm} km`}
+              </span>
+              <ChevronDown className="h-3 w-3 text-slate-500" />
             </button>
-          ))}
-        </div>
-      ) : (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-full border border-slate-200/80 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">
-          {showRadius
-            ? lang === "ta"
-              ? `${radiusKm} கி.மீ.`
-              : `Within ${radiusKm} km`
-            : lang === "ta"
-              ? "வழி வரைபடம்"
-              : "Route Map"}
+            {radiusMenuOpen && (
+              <div className="mt-1 flex items-center gap-1 rounded-full border border-slate-200 bg-white p-0.5 shadow-md">
+                {[2, 5, 10].map((km) => (
+                  <button
+                    key={km}
+                    type="button"
+                    onClick={() => {
+                      onRadiusChange(km);
+                      setRadiusMenuOpen(false);
+                    }}
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                      radiusKm === km
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    {km} {lang === "ta" ? "கி.மீ." : "km"}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
       {onLocateMe && (
         <button
           type="button"
           onClick={onLocateMe}
-          title="Center on my location"
-          className="absolute bottom-4 right-3 z-[400] flex h-10 w-10 items-center justify-center rounded-full bg-white text-blue-600 shadow-md border border-slate-200 hover:bg-blue-50 cursor-pointer"
+          title={lang === "ta" ? "என் இடத்திற்கு மையப்படுத்து" : "Center on my location"}
+          className="absolute bottom-4 right-3 z-[400] flex h-9 w-9 items-center justify-center rounded-full bg-white text-blue-600 shadow-md border border-slate-200 hover:bg-blue-50 cursor-pointer"
         >
-          <LocateFixed className="h-5 w-5" />
+          <LocateFixed className="h-4.5 w-4.5" />
         </button>
       )}
     </div>
