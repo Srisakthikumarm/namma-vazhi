@@ -1156,6 +1156,8 @@ export function MobileTransitApp({
   const [locatingGps, setLocatingGps] = useState(false);
   const [usingLiveLocation, setUsingLiveLocation] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [desktopScrolledPastSearch, setDesktopScrolledPastSearch] = useState(false);
+  const searchFormSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const savePlaceShortcut = useCallback(
     (kind: "home" | "work", stop: StopLocation) => {
@@ -2117,6 +2119,30 @@ export function MobileTransitApp({
     return () => window.removeEventListener("keydown", onEsc);
   }, [reportModalOpen, tripDetail, selectedTransfer, handleBackFromTrip]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const check = () => {
+      if (window.innerWidth < 1024) {
+        setDesktopScrolledPastSearch(false);
+        return;
+      }
+      const el = searchFormSentinelRef.current;
+      if (!el) {
+        setDesktopScrolledPastSearch(false);
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      setDesktopScrolledPastSearch(rect.bottom <= 56);
+    };
+    check();
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, [hasActiveMobileTrip, desktopSearchExpanded, hideMobileChromeForList]);
+
   return (
     <div className={isMobileViewport && hasActiveMobileTrip ? "" : "space-y-2.5 sm:space-y-0"}>
       <StartupSplash lang={uiLang} />
@@ -2138,7 +2164,7 @@ export function MobileTransitApp({
                 }`
               : `${
                   hideMobileChromeForList ? "hidden lg:block " : ""
-                }order-3 lg:order-2 lg:flex-1 lg:sticky lg:top-[62px] lg:h-[calc(100dvh-128px)]`
+                }order-3 lg:order-2 lg:flex-1 lg:sticky lg:top-[59px] lg:h-[calc(100dvh-120px)]`
           }
         >
           <TransitMap
@@ -2691,6 +2717,7 @@ export function MobileTransitApp({
                 </button>
               )}
             </form>
+            <div ref={searchFormSentinelRef} className="h-px w-full" aria-hidden="true" />
 
             {/* Quick 1-Tap Shortcuts (Home / Work + Stacked Recent Searches on BOTH Mobile & Desktop) */}
             {!searchResult &&
@@ -3082,34 +3109,43 @@ export function MobileTransitApp({
                   </div>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="flex items-center gap-1.5 whitespace-nowrap text-[13px] sm:text-sm font-bold text-slate-900">
-                    <span className="truncate">
-                      {uiLang === "ta"
-                        ? `பேருந்து ${selectedRouteInfo.route.routeCode} நேரங்கள்`
-                        : `Bus ${selectedRouteInfo.route.routeCode} Departures`}
-                    </span>
-                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                      {filteredRouteTrips.length}
-                    </span>
-                  </h2>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    {selectedRouteInfo.route.operator} ·{" "}
-                    {translateServiceType(selectedRouteInfo.route.serviceType, uiLang)}
-                  </p>
+              <DesktopStickyListHeader
+                scrolledPastSearch={desktopScrolledPastSearch}
+                primaryLabel={`${uiLang === "ta" ? "பேருந்து" : "Bus"} ${selectedRouteInfo.route.routeCode}`}
+                secondaryLabel={selectedDistrictLabel}
+                dateTimeLabel={selectedDateTimeLabel}
+                lang={uiLang}
+                onScrollToEdit={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="flex items-center gap-1.5 whitespace-nowrap text-[13px] sm:text-sm font-bold text-slate-900">
+                      <span className="truncate">
+                        {uiLang === "ta"
+                          ? `பேருந்து ${selectedRouteInfo.route.routeCode} நேரங்கள்`
+                          : `Bus ${selectedRouteInfo.route.routeCode} Departures`}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                        {filteredRouteTrips.length}
+                      </span>
+                    </h2>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {selectedRouteInfo.route.operator} ·{" "}
+                      {translateServiceType(selectedRouteInfo.route.serviceType, uiLang)}
+                    </p>
+                  </div>
+                  {!hideMobileChromeForList && (
+                  <button
+                    type="button"
+                    onClick={handleClearDestination}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>{uiLang === "ta" ? t.busesNearYou : "Buses Near You"}</span>
+                  </button>
+                  )}
                 </div>
-                {!hideMobileChromeForList && (
-                <button
-                  type="button"
-                  onClick={handleClearDestination}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-bold text-blue-600 hover:underline cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>{uiLang === "ta" ? t.busesNearYou : "Buses Near You"}</span>
-                </button>
-                )}
-              </div>
+              </DesktopStickyListHeader>
 
               {routePreviewBase.length === 0 ? (
                 <div className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-600">
@@ -3370,40 +3406,57 @@ export function MobileTransitApp({
                   </div>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="flex items-center gap-1.5 whitespace-nowrap text-[13px] sm:text-sm font-bold text-slate-900">
-                    <span className="truncate">
-                      {uiLang === "ta"
-                        ? "கண்டறியப்பட்ட பேருந்துகள்"
-                        : "Buses For Your Route"}
-                    </span>
-                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                      {routeFilteredItems.length}
-                    </span>
-                  </h2>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    {useCustomTime
-                      ? t.fromTime(customTime)
-                      : travelDate === toLocalYmd(new Date(realNowMs))
-                        ? uiLang === "ta"
-                          ? "அடுத்து வரும் பேருந்துகள்"
-                          : "Upcoming departures"
-                        : formatFriendlyDate(travelDate, toLocalYmd(new Date(realNowMs)), uiLang)}
-                  </p>
-                </div>
+              <DesktopStickyListHeader
+                scrolledPastSearch={desktopScrolledPastSearch}
+                primaryLabel={
+                  searchResult.originResolved
+                    ? displayPlace(searchResult.originResolved.name, uiLang)
+                    : selectedLocationLabel
+                }
+                secondaryLabel={
+                  searchResult.destinationResolved
+                    ? displayPlace(searchResult.destinationResolved.name, uiLang)
+                    : displayPlace(toQuery.trim(), uiLang)
+                }
+                dateTimeLabel={selectedDateTimeLabel}
+                lang={uiLang}
+                onScrollToEdit={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="flex items-center gap-1.5 whitespace-nowrap text-[13px] sm:text-sm font-bold text-slate-900">
+                      <span className="truncate">
+                        {uiLang === "ta"
+                          ? "கண்டறியப்பட்ட பேருந்துகள்"
+                          : "Buses For Your Route"}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                        {routeFilteredItems.length}
+                      </span>
+                    </h2>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {useCustomTime
+                        ? t.fromTime(customTime)
+                        : travelDate === toLocalYmd(new Date(realNowMs))
+                          ? uiLang === "ta"
+                            ? "அடுத்து வரும் பேருந்துகள்"
+                            : "Upcoming departures"
+                          : formatFriendlyDate(travelDate, toLocalYmd(new Date(realNowMs)), uiLang)}
+                    </p>
+                  </div>
 
-                {!hideMobileChromeForList && (
-                <button
-                  type="button"
-                  onClick={handleClearDestination}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-bold text-blue-600 hover:underline cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>{uiLang === "ta" ? t.busesNearYou : "Buses Near You"}</span>
-                </button>
-                )}
-              </div>
+                  {!hideMobileChromeForList && (
+                  <button
+                    type="button"
+                    onClick={handleClearDestination}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>{uiLang === "ta" ? t.busesNearYou : "Buses Near You"}</span>
+                  </button>
+                  )}
+                </div>
+              </DesktopStickyListHeader>
 
               {(!isMobileViewport || mobileFullList) && filteredMatchesData.hiddenPastCount > 0 && !useCustomTime && (
                 <div>
@@ -4118,58 +4171,70 @@ export function MobileTransitApp({
                   </div>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="flex items-center gap-1.5 whitespace-nowrap text-[13px] sm:text-sm font-bold text-slate-900">
-                    <span className="truncate lg:hidden">
-                      {upcomingNearby.length === 0 && nearbyBusesModel.length > 0
-                        ? uiLang === "ta"
-                          ? `வரவிருக்கும் பேருந்துகள் இல்லை · ${nearbyBusesModel.length} சென்றவை`
-                          : `No upcoming buses · ${nearbyBusesModel.length} departed`
-                        : uiLang === "ta"
-                          ? `${isMobileViewport && !mobileFullList ? upcomingNearby.length : nearbyBusesModel.length} அருகிலுள்ள பேருந்துகள்`
-                          : `${isMobileViewport && !mobileFullList ? upcomingNearby.length : nearbyBusesModel.length} buses near you`}
-                    </span>
-                    <span className="hidden truncate lg:inline">{t.busesNearYou}</span>
-                    <span className="hidden lg:inline-flex shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                      {upcomingNearby.length > 0 ? upcomingNearby.length : nearbyBusesModel.length}
-                    </span>
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    {t.withinKm(nearbyData?.radiusKm ?? radiusKm)} ·{" "}
-                    {useCustomTime
-                      ? t.fromTime(customTime)
-                      : travelDate !== toLocalYmd(new Date(realNowMs))
-                        ? formatFriendlyDate(travelDate, toLocalYmd(new Date(realNowMs)), uiLang)
-                        : t.next3Hrs}
-                  </p>
-                </div>
+              <DesktopStickyListHeader
+                scrolledPastSearch={desktopScrolledPastSearch}
+                primaryLabel={
+                  selectedStopFilterName
+                    ? `${selectedDistrictLabel} · ${displayPlace(selectedStopFilterName, uiLang)}`
+                    : `${selectedLocationLabel} · ${t.withinKm(nearbyData?.radiusKm ?? radiusKm)}`
+                }
+                dateTimeLabel={selectedDateTimeLabel}
+                lang={uiLang}
+                onScrollToEdit={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="flex items-center gap-1.5 whitespace-nowrap text-[13px] sm:text-sm font-bold text-slate-900">
+                      <span className="truncate lg:hidden">
+                        {upcomingNearby.length === 0 && nearbyBusesModel.length > 0
+                          ? uiLang === "ta"
+                            ? `வரவிருக்கும் பேருந்துகள் இல்லை · ${nearbyBusesModel.length} சென்றவை`
+                            : `No upcoming buses · ${nearbyBusesModel.length} departed`
+                          : uiLang === "ta"
+                            ? `${isMobileViewport && !mobileFullList ? upcomingNearby.length : nearbyBusesModel.length} அருகிலுள்ள பேருந்துகள்`
+                            : `${isMobileViewport && !mobileFullList ? upcomingNearby.length : nearbyBusesModel.length} buses near you`}
+                      </span>
+                      <span className="hidden truncate lg:inline">{t.busesNearYou}</span>
+                      <span className="hidden lg:inline-flex shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                        {upcomingNearby.length > 0 ? upcomingNearby.length : nearbyBusesModel.length}
+                      </span>
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      {t.withinKm(nearbyData?.radiusKm ?? radiusKm)} ·{" "}
+                      {useCustomTime
+                        ? t.fromTime(customTime)
+                        : travelDate !== toLocalYmd(new Date(realNowMs))
+                          ? formatFriendlyDate(travelDate, toLocalYmd(new Date(realNowMs)), uiLang)
+                          : t.next3Hrs}
+                    </p>
+                  </div>
 
-                <div className="flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setNearbySort("soonest")}
-                    className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
-                      nearbySort === "soonest"
-                        ? "bg-slate-900 text-white"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    {t.soonest}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNearbySort("walk")}
-                    className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
-                      nearbySort === "walk"
-                        ? "bg-slate-900 text-white"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    {t.nearestWalk}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setNearbySort("soonest")}
+                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
+                        nearbySort === "soonest"
+                          ? "bg-slate-900 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {t.soonest}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNearbySort("walk")}
+                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
+                        nearbySort === "walk"
+                          ? "bg-slate-900 text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {t.nearestWalk}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </DesktopStickyListHeader>
 
               {showBusListHint && !hideMobileChromeForList && nearbyDisplayList.length > 0 && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-600">
@@ -4549,9 +4614,9 @@ export function MobileTransitApp({
         </div>
       </div>
 
-      {/* Full-Width Footer Bar (mirrors sticky HeaderBar cleanly across full desktop & mobile width) */}
+      {/* Full-Width Footer Bar (always pinned at bottom on Desktop like Top Header Bar) */}
       {!(isMobileViewport && (hasActiveMobileTrip || hideMobileChromeForList)) && (
-        <footer className="mt-3 -mx-3 sm:-mx-4 -mb-2.5 sm:-mb-3 border-t border-slate-200/80 bg-white/95 backdrop-blur px-3 py-2 sm:px-4">
+        <footer className="mt-3 lg:sticky lg:bottom-0 lg:z-30 -mx-3 sm:-mx-4 -mb-2.5 sm:-mb-3 border-t border-slate-200/90 bg-white/95 backdrop-blur shadow-[0_-4px_14px_rgba(15,23,42,0.06)] px-3 py-2 sm:px-4">
           <div className="mx-auto flex max-w-[1600px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <button
               type="button"
@@ -4680,6 +4745,59 @@ export function MobileTransitApp({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function DesktopStickyListHeader({
+  scrolledPastSearch,
+  primaryLabel,
+  secondaryLabel,
+  dateTimeLabel,
+  lang,
+  onScrollToEdit,
+  children,
+}: {
+  scrolledPastSearch: boolean;
+  primaryLabel: string;
+  secondaryLabel?: string | null;
+  dateTimeLabel: string;
+  lang: "en" | "ta";
+  onScrollToEdit: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`lg:sticky lg:top-[49px] lg:z-20 lg:-mx-3.5 lg:-mt-3.5 lg:px-3.5 lg:pt-3.5 lg:pb-2.5 lg:bg-white/95 lg:backdrop-blur-md transition-shadow space-y-2 ${
+        scrolledPastSearch
+          ? "lg:rounded-t-none lg:border-b lg:border-slate-200 lg:shadow-[0_6px_16px_rgba(15,23,42,0.08)]"
+          : "lg:rounded-t-2xl"
+      }`}
+    >
+      {scrolledPastSearch && (
+        <div className="hidden lg:flex items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-2.5 py-1.5 text-[11px]">
+          <div className="flex min-w-0 items-center gap-1.5 font-semibold text-slate-800">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+            <span className="truncate">{primaryLabel}</span>
+            {secondaryLabel && (
+              <>
+                <ArrowRight className="h-3 w-3 shrink-0 text-blue-500" />
+                <span className="truncate font-bold text-blue-900">{secondaryLabel}</span>
+              </>
+            )}
+            <span className="shrink-0 text-slate-400">·</span>
+            <span className="shrink-0 whitespace-nowrap text-slate-600">{dateTimeLabel}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onScrollToEdit}
+            className="shrink-0 rounded-lg border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+          >
+            {lang === "ta" ? "மாற்று ↑" : "Change ↑"}
+          </button>
+        </div>
+      )}
+      {children}
     </div>
   );
 }
@@ -5615,7 +5733,7 @@ function VisualTripSheet({
           className={
             isMobileSheet
               ? "sticky bottom-0 z-10 -mx-3 rounded-t-2xl border-t border-slate-200 bg-white/95 px-3 py-2.5 backdrop-blur shadow-[0_-4px_14px_rgba(15,23,42,0.08)] space-y-2"
-              : "sticky bottom-2 z-10 rounded-2xl border border-slate-200 bg-white/95 p-3 backdrop-blur shadow-[0_-6px_16px_rgba(15,23,42,0.08)] space-y-2"
+              : "lg:sticky lg:bottom-[60px] z-20 rounded-2xl border border-slate-200 bg-white/95 p-3 backdrop-blur shadow-[0_-6px_16px_rgba(15,23,42,0.08)] space-y-2"
           }
         >
           {onReportIssue && (
