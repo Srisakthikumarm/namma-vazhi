@@ -46,6 +46,8 @@ interface GoogleTransitMapProps {
   onFloatingShare?: () => void;
   floatingCopied?: boolean;
   backLabel?: string;
+  highlightedTripId?: string | null;
+  highlightedStopId?: string | null;
 }
 
 export interface BusMarkerCluster {
@@ -61,7 +63,7 @@ export interface BusMarkerCluster {
 export function clusterNearbyBuses(buses: NearbyBusItem[]): BusMarkerCluster[] {
   const seen = new Set<string>();
   const buckets: Record<string, BusMarkerCluster> = {};
-  const GRID = 0.004;
+  const GRID = 0.006;
 
   for (const bus of buses) {
     if (bus.estimatedBusLat == null || bus.estimatedBusLng == null) continue;
@@ -419,6 +421,8 @@ export function GoogleTransitMap({
   onFloatingShare,
   floatingCopied = false,
   backLabel,
+  highlightedTripId = null,
+  highlightedStopId = null,
 }: GoogleTransitMapProps) {
   const trPlace = (txt: string) => (lang === "ta" ? toTamilPlaceText(txt) : txt);
   const [radiusMenuOpen, setRadiusMenuOpen] = useState(false);
@@ -450,8 +454,8 @@ export function GoogleTransitMap({
           disableDefaultUI={false}
           mapTypeControl={false}
           streetViewControl={false}
-          fullscreenControl={!isMobile}
-          zoomControl={!isMobile}
+          fullscreenControl={false}
+          zoomControl={false}
           internalUsageAttributionIds={["gmp_git_agentskills_v1"]}
           onClick={(e) => {
             if (e.detail.latLng) {
@@ -476,23 +480,25 @@ export function GoogleTransitMap({
           <AdvancedMarker
             position={{ lat: centerLat, lng: centerLng }}
             title={lang === "ta" ? "நீங்கள்" : "You"}
+            zIndex={40}
           >
             <div className="relative flex flex-col items-center">
-              <div className="h-4 w-4 rounded-full bg-blue-600 border-[3px] border-white shadow-md ring-4 ring-blue-500/25" />
+              <div className="h-3.5 w-3.5 rounded-full bg-blue-600 border-[2.5px] border-white shadow-md ring-4 ring-blue-500/25" />
               {showingFocusedRoute && (
-                <span className="mt-0.5 rounded-full bg-blue-600 px-1.5 py-[1px] text-[9px] font-extrabold text-white shadow-xs">
+                <span className="mt-1 rounded-full bg-blue-600 px-1.5 py-[1px] text-[9px] font-extrabold text-white shadow-xs">
                   {lang === "ta" ? "நீங்கள்" : "You"}
                 </span>
               )}
             </div>
           </AdvancedMarker>
 
-          {/* Nearby stops (label nearest stop clearly so pins aren't mysterious) */}
+          {/* Nearby stops (label nearest or hovered stop clearly so pins aren't mysterious) */}
           {!showingFocusedRoute &&
             nearbyStops.map((item, idx) => {
               if (item.stop.lat == null || item.stop.lng == null) return null;
               const isSelected = item.stop.stopId === selectedStopId;
-              const showNearestPill = idx === 0 || isSelected;
+              const isHovered = item.stop.stopId === highlightedStopId;
+              const showStopPill = isHovered || isSelected || idx === 0;
               const shortStop = trPlace(item.stop.name);
               const labelStop =
                 shortStop.length > 16 ? `${shortStop.slice(0, 15)}…` : shortStop;
@@ -501,6 +507,7 @@ export function GoogleTransitMap({
                   key={item.stop.stopId}
                   position={{ lat: item.stop.lat, lng: item.stop.lng }}
                   title={item.stop.name}
+                  zIndex={isHovered ? 60 : isSelected ? 45 : 10}
                   onClick={() => {
                     setActiveBusCluster(null);
                     setActiveStopPopup(item);
@@ -509,13 +516,22 @@ export function GoogleTransitMap({
                 >
                   <div className="flex flex-col items-center">
                     <div
-                      className={`rounded-full border-2 border-white shadow-sm ${isSelected
-                          ? "h-4 w-4 bg-blue-600"
-                          : "h-3 w-3 bg-slate-800"
-                        }`}
+                      className={`rounded-full border-2 border-white shadow-sm transition-transform ${
+                        isHovered
+                          ? "h-4.5 w-4.5 bg-blue-600 ring-4 ring-blue-400/40 scale-110"
+                          : isSelected
+                            ? "h-4 w-4 bg-blue-600"
+                            : "h-3 w-3 bg-slate-800"
+                      }`}
                     />
-                    {showNearestPill && (
-                      <span className="mt-0.5 whitespace-nowrap rounded-full border border-slate-200/90 bg-white/95 px-1.5 py-[1px] text-[9px] font-bold text-slate-800 shadow-xs">
+                    {showStopPill && (
+                      <span
+                        className={`mt-0.5 whitespace-nowrap rounded-full border px-1.5 py-[1px] text-[9px] font-bold shadow-xs ${
+                          isHovered
+                            ? "border-blue-500 bg-blue-600 text-white"
+                            : "border-slate-200/90 bg-white/95 text-slate-800"
+                        }`}
+                      >
                         {labelStop} · {item.walkMinutes} {lang === "ta" ? "நி." : "min"}
                       </span>
                     )}
@@ -549,6 +565,10 @@ export function GoogleTransitMap({
 
           {/* Clustered nearby estimated buses (hidden when focused on a route) */}
           {busClusters.map((cluster) => {
+            const hasHighlightedBus = Boolean(
+              highlightedTripId &&
+                cluster.items.some((b) => b.tripId === highlightedTripId)
+            );
             if (cluster.items.length === 1) {
               const bus = cluster.items[0];
               return (
@@ -556,11 +576,18 @@ export function GoogleTransitMap({
                   key={cluster.id}
                   position={{ lat: cluster.lat, lng: cluster.lng }}
                   title={`Bus ${bus.routeCode}`}
+                  zIndex={hasHighlightedBus ? 70 : 20}
                   onClick={() =>
                     onBusSelect?.(bus.tripId, bus.nearestStop.stopId)
                   }
                 >
-                  <div className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md hover:bg-blue-700 cursor-pointer">
+                  <div
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md cursor-pointer transition-transform ${
+                      hasHighlightedBus
+                        ? "bg-blue-600 ring-4 ring-blue-400/40 scale-110"
+                        : "bg-slate-900 hover:bg-blue-700"
+                    }`}
+                  >
                     {bus.routeCode}
                   </div>
                 </AdvancedMarker>
@@ -570,6 +597,7 @@ export function GoogleTransitMap({
               <AdvancedMarker
                 key={cluster.id}
                 position={{ lat: cluster.lat, lng: cluster.lng }}
+                zIndex={hasHighlightedBus ? 70 : 20}
                 title={
                   lang === "ta"
                     ? `${cluster.items.length} பேருந்துகள்`
@@ -580,7 +608,13 @@ export function GoogleTransitMap({
                   setActiveBusCluster(cluster);
                 }}
               >
-                <div className="rounded-full bg-blue-700 px-2.5 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md cursor-pointer">
+                <div
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-white border-2 border-white shadow-md cursor-pointer transition-transform ${
+                    hasHighlightedBus
+                      ? "bg-slate-900 ring-4 ring-blue-400/50 scale-110"
+                      : "bg-blue-700"
+                  }`}
+                >
                   {lang === "ta"
                     ? `${cluster.items.length} பேருந்துகள்`
                     : `${cluster.items.length} buses`}
@@ -637,9 +671,10 @@ export function GoogleTransitMap({
                 key={`${s.stopId}-${s.stopSequence}-${idx}`}
                 position={{ lat: s.stop.lat!, lng: s.stop.lng! }}
                 title={`${s.stopSequence}. ${rawName}${isTransfer ? " (Transfer)" : ""}`}
+                zIndex={isBoard ? 55 : isDest ? 50 : isTransfer ? 45 : 15}
               >
                 {isBoard ? (
-                  <div className="flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-slate-900 border-2 border-slate-900 shadow-md whitespace-nowrap">
+                  <div className="-translate-y-2 flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-slate-900 border-2 border-slate-900 shadow-md whitespace-nowrap">
                     <span className="h-2 w-2 rounded-full bg-slate-900 ring-2 ring-white" />
                     <span>
                       {rawName.length > 16 ? `${rawName.slice(0, 15)}…` : rawName}
@@ -674,6 +709,7 @@ export function GoogleTransitMap({
                 lng: estimatedBusPosition.lng,
               }}
               title={estimatedBusPosition.label}
+              zIndex={65}
             >
               <div className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-slate-900 border-2 border-dashed border-slate-900 shadow-md whitespace-nowrap">
                 {estimatedBusPosition.shortLabel || "Bus"}
@@ -682,6 +718,17 @@ export function GoogleTransitMap({
           )}
         </Map>
       </APIProvider>
+
+      {showingFocusedRoute && estimatedBusPosition && (
+        <div
+          className={`pointer-events-none absolute ${
+            isMobile ? "bottom-7 left-2.5" : "bottom-7 left-3"
+          } z-10 inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/95 px-2.5 py-1 text-[10px] font-bold text-slate-700 shadow-xs backdrop-blur`}
+        >
+          <span className="h-2.5 w-3.5 rounded-full border border-dashed border-slate-900 bg-white" />
+          <span>{lang === "ta" ? "அட்டவணை பேருந்து இடம்" : "Scheduled position"}</span>
+        </div>
+      )}
 
       {onFloatingBack && (
         <button

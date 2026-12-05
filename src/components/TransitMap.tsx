@@ -37,6 +37,8 @@ interface TransitMapProps {
   onFloatingShare?: () => void;
   floatingCopied?: boolean;
   backLabel?: string;
+  highlightedTripId?: string | null;
+  highlightedStopId?: string | null;
 }
 
 export function TransitMap(props: TransitMapProps) {
@@ -73,6 +75,8 @@ function LeafletTransitMap({
   onFloatingShare,
   floatingCopied = false,
   backLabel,
+  highlightedTripId = null,
+  highlightedStopId = null,
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
@@ -97,7 +101,7 @@ function LeafletTransitMap({
       const map = L.map(containerRef.current, {
         center: [centerLat, centerLng],
         zoom: 13,
-        zoomControl: true,
+        zoomControl: false,
       });
 
       // Clean Google-Maps-like Voyager light vector styling
@@ -178,11 +182,12 @@ function LeafletTransitMap({
         for (const item of nearbyStops) {
           if (item.stop.lat == null || item.stop.lng == null) continue;
           const isSelected = item.stop.stopId === selectedStopId;
+          const isHovered = item.stop.stopId === highlightedStopId;
           const stopIcon = L.divIcon({
             className: "",
-            html: `<div style="width:${isSelected ? 18 : 12}px;height:${isSelected ? 18 : 12}px;border-radius:9999px;background:${isSelected ? "#2563eb" : "#1e293b"};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.35);"></div>`,
-            iconSize: [isSelected ? 18 : 12, isSelected ? 18 : 12],
-            iconAnchor: [isSelected ? 9 : 6, isSelected ? 9 : 6],
+            html: `<div style="width:${isHovered || isSelected ? 18 : 12}px;height:${isHovered || isSelected ? 18 : 12}px;border-radius:9999px;background:${isHovered || isSelected ? "#2563eb" : "#1e293b"};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.35);"></div>`,
+            iconSize: [isHovered || isSelected ? 18 : 12, isHovered || isSelected ? 18 : 12],
+            iconAnchor: [isHovered || isSelected ? 9 : 6, isHovered || isSelected ? 9 : 6],
           });
           const marker = L.marker([item.stop.lat, item.stop.lng], { icon: stopIcon });
           const routesHtml =
@@ -199,11 +204,14 @@ function LeafletTransitMap({
         }
 
         for (const cluster of clusterNearbyBuses(nearbyBuses)) {
+          const hasHl = Boolean(
+            highlightedTripId && cluster.items.some((b) => b.tripId === highlightedTripId)
+          );
           if (cluster.items.length === 1) {
             const bus = cluster.items[0];
             const busIcon = L.divIcon({
               className: "",
-              html: `<div style="background:#0f172a;color:#fff;font-weight:800;font-size:10px;padding:2px 7px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;">${bus.routeCode}</div>`,
+              html: `<div style="background:${hasHl ? "#2563eb" : "#0f172a"};color:#fff;font-weight:800;font-size:10px;padding:2px 7px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;">${bus.routeCode}</div>`,
               iconSize: [44, 20],
               iconAnchor: [22, 10],
             });
@@ -213,7 +221,7 @@ function LeafletTransitMap({
           } else {
             const cIcon = L.divIcon({
               className: "",
-              html: `<div style="background:#1d4ed8;color:#fff;font-weight:800;font-size:10px;padding:2px 8px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;">${cluster.items.length} buses</div>`,
+              html: `<div style="background:${hasHl ? "#0f172a" : "#1d4ed8"};color:#fff;font-weight:800;font-size:10px;padding:2px 8px;border-radius:9999px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;">${cluster.items.length} buses</div>`,
               iconSize: [58, 22],
               iconAnchor: [29, 11],
             });
@@ -321,6 +329,8 @@ function LeafletTransitMap({
     transferStopId,
     destinationStopId,
     estimatedBusPosition,
+    highlightedTripId,
+    highlightedStopId,
   ]);
 
   const showingFocusedRoute = routeStops.some((s) => s.stop.lat != null && s.stop.lng != null);

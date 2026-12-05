@@ -151,17 +151,10 @@ export function HeaderBrandLink() {
       onClick={handleClick}
       className="flex items-center gap-2.5 group select-none"
     >
-      <NammaVazhiLogo className="h-9 w-9 shrink-0 shadow-xs transition-transform group-hover:scale-105" />
-      <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2">
-        <span className="text-base font-extrabold tracking-tight text-slate-900">
-          {lang === "ta" ? "நம்ம வழி" : "Namma Vazhi"}
-        </span>
-        <span className="hidden sm:inline-flex rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
-          {lang === "ta"
-            ? "38 மாவட்டங்கள் · நகரம், கிராமம் & மாநிலம்"
-            : "38 Districts · Town, Rural & Interstate"}
-        </span>
-      </div>
+      <NammaVazhiLogo className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 shadow-xs transition-transform group-hover:scale-105" />
+      <span className="text-base font-extrabold tracking-tight text-slate-900">
+        {lang === "ta" ? "நம்ம வழி" : "Namma Vazhi"}
+      </span>
     </a>
   );
 }

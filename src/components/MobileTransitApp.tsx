@@ -13,6 +13,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   Footprints,
@@ -417,7 +418,9 @@ const UI_TEXT = {
     reportAddBus: "Report / Add Bus",
     fromOriginPrefix: (o: string) => `From ${o}`,
     tapToSetStop: "Tap any stop to board there",
-    appFooter: "Namma Vazhi · Tamil Nadu Public Transit Network",
+    searchAgain: "Search again",
+    routeAndStops: "Route & stops",
+    appFooter: "Namma Vazhi · All 38 Districts · Town, Rural & Interstate",
   },
   ta: {
     nearMe: "அருகில்",
@@ -495,7 +498,9 @@ const UI_TEXT = {
     reportAddBus: "புகார் / பேருந்து சேர்",
     fromOriginPrefix: (o: string) => `${o} இலிருந்து`,
     tapToSetStop: "ஏற வேண்டிய நிறுத்தத்தைத் தட்டவும்",
-    appFooter: "நம்ம வழி · தமிழ்நாடு பொதுப் போக்குவரத்து",
+    searchAgain: "மீண்டும் தேடு",
+    routeAndStops: "வழி & நிறுத்தங்கள்",
+    appFooter: "நம்ம வழி · 38 மாவட்டங்கள் · நகரம், கிராமம் & மாநிலம்",
   },
 } as const;
 
@@ -690,8 +695,9 @@ export function MobileTransitApp({
   const [mobileFullList, setMobileFullList] = useState(false);
   const [lastSelectedTripId, setLastSelectedTripId] = useState<string | null>(null);
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(false);
-  const [mobileEditOrigin, setMobileEditOrigin] = useState(false);
-  const [mobileEditTime, setMobileEditTime] = useState(false);
+  const [desktopSearchExpanded, setDesktopSearchExpanded] = useState(false);
+  const [hoveredTripId, setHoveredTripId] = useState<string | null>(null);
+  const [hoveredStopId, setHoveredStopId] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(false);
   const [gpsDenied, setGpsDenied] = useState(false);
   const [showLocHint, setShowLocHint] = useState(true);
@@ -1504,12 +1510,24 @@ export function MobileTransitApp({
           throw new Error(err.error || "Unable to load trip details.");
         }
         const data: TripDetailResponse = await res.json();
+        const resolvedBoardId =
+          boardId ?? data.boardingArrival?.stop?.stopId ?? data.stops[0]?.stopId;
+        const resolvedDestId =
+          destId ?? data.stops[data.stops.length - 1]?.stopId;
         setTripDetail(data);
-        setBoardingStopId(
-          boardId ?? data.boardingArrival?.stop?.stopId ?? data.stops[0]?.stopId
-        );
-        setDestinationStopId(destId ?? data.stops[data.stops.length - 1]?.stopId);
+        setBoardingStopId(resolvedBoardId);
+        setDestinationStopId(resolvedDestId);
+        setDesktopSearchExpanded(false);
         if (pushHistory) pushNavLayer("trip");
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set("trip", tripId);
+          if (resolvedBoardId) url.searchParams.set("stop", resolvedBoardId);
+          else url.searchParams.delete("stop");
+          window.history.replaceState(window.history.state, "", url.toString());
+        } catch {
+          // Ignore URL sync errors
+        }
       } catch (err) {
         setTripError((err as Error).message);
       } finally {
@@ -1708,6 +1726,17 @@ export function MobileTransitApp({
     setTripDetail(null);
     setSelectedTransfer(null);
     setMobileSheetExpanded(false);
+    setDesktopSearchExpanded(false);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("trip") || url.searchParams.has("stop")) {
+        url.searchParams.delete("trip");
+        url.searchParams.delete("stop");
+        window.history.replaceState(window.history.state, "", url.toString());
+      }
+    } catch {
+      // Ignore URL sync errors
+    }
     if (navStackRef.current[navStackRef.current.length - 1] === "trip") {
       try {
         window.history.back();
@@ -1730,6 +1759,17 @@ export function MobileTransitApp({
     setGoogleTransitRoutes([]);
     setMobileFullList(false);
     setMobileSheetExpanded(false);
+    setDesktopSearchExpanded(false);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("trip") || url.searchParams.has("stop")) {
+        url.searchParams.delete("trip");
+        url.searchParams.delete("stop");
+        window.history.replaceState(window.history.state, "", url.toString());
+      }
+    } catch {
+      // Ignore URL sync errors
+    }
     if (navStackRef.current[navStackRef.current.length - 1] === "search") {
       try {
         window.history.back();
@@ -1997,27 +2037,34 @@ export function MobileTransitApp({
       tripDetail.stops[tripDetail.stops.length - 1]?.stop.name ?? tripDetail.route.name,
       uiLang
     );
-    const boardStopName = displayPlace(
-      tripDetail.boardingArrival?.stop.stop.name ?? tripDetail.stops[0]?.stop.name ?? "",
-      uiLang
-    );
+    const boardStopObj = tripDetail.boardingArrival?.stop ?? tripDetail.stops[0];
+    const boardStopName = displayPlace(boardStopObj?.stop.name ?? "", uiLang);
     const boardT = formatTime12h(
       tripDetail.boardingArrival?.scheduledTime ??
         tripDetail.stops[0]?.scheduledDeparture ??
         tripDetail.trip.departureTime
     );
-    const shareText = `Bus ${tripDetail.route.routeCode} → ${destName}\nBoard at ${boardStopName} (${boardT}) · Namma Vazhi`;
+    let shareUrl = typeof window !== "undefined" ? window.location.href : "";
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set("trip", tripDetail.trip.tripId);
+      if (boardStopObj?.stopId) u.searchParams.set("stop", boardStopObj.stopId);
+      shareUrl = u.toString();
+    } catch {
+      // Ignore URL build errors
+    }
+    const shareText = `Bus ${tripDetail.route.routeCode} → ${destName}\nBoard at ${boardStopName} (${boardT}) · Namma Vazhi\n${shareUrl}`;
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
         await navigator.share({
           title: `Bus ${tripDetail.route.routeCode} · ${destName}`,
           text: shareText,
-          url: window.location.href,
+          url: shareUrl,
         });
         return;
       }
       if (typeof navigator !== "undefined" && navigator.clipboard) {
-        await navigator.clipboard.writeText(shareText);
+        await navigator.clipboard.writeText(shareUrl || shareText);
         setFloatingShareCopied(true);
         setTimeout(() => setFloatingShareCopied(false), 1800);
       }
@@ -2026,26 +2073,60 @@ export function MobileTransitApp({
     }
   }, [tripDetail, uiLang]);
 
-  const mobileShortOriginLabel = useMemo(() => {
-    if (usingLiveLocation) return uiLang === "ta" ? "என் இடம்" : "My location";
-    if (fromQuery.trim()) return displayPlace(fromQuery.split("·")[0].trim(), uiLang);
-    if (gpsDenied) return uiLang === "ta" ? "எங்கிருக்கிறீர்கள்?" : "Where are you?";
-    return selectedDistrictLabel;
-  }, [usingLiveLocation, fromQuery, gpsDenied, selectedDistrictLabel, uiLang]);
+  const handleCardListKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const cards = Array.from(document.querySelectorAll<HTMLButtonElement>("button.nv-bus-card"));
+      const idx = cards.indexOf(e.currentTarget);
+      if (idx === -1) return;
+      const nextIdx = e.key === "ArrowDown" ? idx + 1 : idx - 1;
+      if (nextIdx >= 0 && nextIdx < cards.length) {
+        e.preventDefault();
+        cards[nextIdx].focus();
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const tId = sp.get("trip");
+      const sId = sp.get("stop");
+      if (tId) {
+        void loadTripDetail(tId, sId ?? undefined, undefined, undefined, undefined, false);
+      }
+    } catch {
+      // Ignore URL parse errors
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || reportModalOpen) return;
+      if (tripDetail || selectedTransfer) {
+        e.preventDefault();
+        handleBackFromTrip();
+      }
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [reportModalOpen, tripDetail, selectedTransfer, handleBackFromTrip]);
 
   return (
-    <div className={isMobileViewport && hasActiveMobileTrip ? "" : "space-y-2.5 sm:space-y-3"}>
+    <div className={isMobileViewport && hasActiveMobileTrip ? "" : "space-y-2.5 sm:space-y-0"}>
       <StartupSplash lang={uiLang} />
 
-      {/* Unified Google Maps / Split Workspace */}
+      {/* Unified Google Maps / App-Shell Split Workspace */}
       <div
         className={
           isMobileViewport && hasActiveMobileTrip
             ? "relative h-[100dvh] w-full overflow-hidden"
-            : "grid grid-cols-1 gap-3 lg:grid-cols-12 items-start"
+            : "grid grid-cols-1 gap-2.5 lg:flex lg:items-stretch lg:gap-4 lg:h-[calc(100dvh-70px)] lg:overflow-hidden"
         }
       >
-        {/* MAP: short strip below Search on mobile Home; full top area during trip; sticky right on desktop */}
+        {/* MAP: below Saved Routes on mobile Home (order-3); full top area during trip; full-height right on desktop */}
         <div
           className={
             isMobileViewport && hasActiveMobileTrip
@@ -2054,7 +2135,7 @@ export function MobileTransitApp({
                 }`
               : `${
                   hideMobileChromeForList ? "hidden lg:block " : ""
-                }order-2 lg:order-2 lg:col-span-7 lg:sticky lg:top-[64px]`
+                }order-3 lg:order-2 lg:flex-1 lg:h-full`
           }
         >
           <TransitMap
@@ -2065,6 +2146,8 @@ export function MobileTransitApp({
             nearbyStops={nearbyData?.nearbyStops ?? []}
             nearbyBuses={nearbyData?.nearbyBuses ?? []}
             selectedStopId={selectedStopFilter}
+            highlightedTripId={hoveredTripId}
+            highlightedStopId={hoveredStopId}
             routeStops={
               selectedTransfer
                 ? selectedTransfer.leg1Stops
@@ -2130,60 +2213,74 @@ export function MobileTransitApp({
             heightClass={
               isMobileViewport && hasActiveMobileTrip
                 ? "h-full rounded-none border-x-0 border-t-0"
-                : "h-32 sm:h-44 lg:h-[calc(100vh-104px)]"
+                : "h-36 sm:h-44 lg:h-full"
             }
           />
         </div>
 
-        {/* LEFT RAIL / MOBILE INTERACTION SHEET */}
+        {/* LEFT RAIL (fixed 400-420px single-scroll column on desktop) / MOBILE INTERACTION SHEET */}
         <div
           className={
             isMobileViewport && hasActiveMobileTrip
               ? "contents"
-              : "contents lg:block lg:order-1 lg:col-span-5 lg:space-y-3"
+              : "contents lg:flex lg:order-1 lg:w-[400px] xl:w-[420px] lg:shrink-0 lg:flex-col lg:gap-2.5 lg:h-full lg:overflow-hidden"
           }
         >
-          {/* Journey Search Card: TOPMOST on Mobile (order-1), simplified progressive disclosure on < lg */}
+          {/* Journey Search Card: TOPMOST on Mobile & Desktop (order-1); collapses to 1-line "Search again" when viewing trip on Desktop */}
           <section
-            className={`order-1 ${
+            className={`order-1 lg:shrink-0 ${
               hasActiveMobileTrip || hideMobileChromeForList ? "hidden lg:block " : ""
-            }rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-sm space-y-2.5`}
+            }rounded-2xl border border-slate-200/90 bg-white ${
+              hasActiveMobileTrip && !desktopSearchExpanded
+                ? "p-2.5"
+                : "p-3 shadow-sm space-y-2"
+            }`}
           >
-            {/* Mobile-only 5-second clarity headline */}
-            <div className="lg:hidden space-y-0.5">
-              <h1 className="text-[15px] font-extrabold tracking-tight text-slate-900">
-                {uiLang === "ta" ? "எங்கே செல்ல வேண்டும்?" : "Where are you going?"}
-              </h1>
-              <p className="text-[11px] text-slate-500">
-                {uiLang === "ta"
-                  ? "சேருமிடம் / பேருந்து எண் தேடுங்கள் அல்லது கீழே உள்ள பேருந்தைத் தட்டுங்கள்"
-                  : "Enter a destination or tap any bus below"}
-              </p>
-            </div>
-
+            {hasActiveMobileTrip && !desktopSearchExpanded ? (
+              <div className="hidden lg:flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2 text-xs text-slate-600">
+                  <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <span className="truncate font-semibold text-slate-800">
+                    {selectedLocationLabel}
+                  </span>
+                  <span className="shrink-0 text-slate-400">·</span>
+                  <span className="shrink-0 whitespace-nowrap text-slate-500">
+                    {selectedDateTimeLabel}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDesktopSearchExpanded(true)}
+                  className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50 cursor-pointer"
+                >
+                  {t.searchAgain}
+                </button>
+              </div>
+            ) : (
+            <>
+            {hasActiveMobileTrip && desktopSearchExpanded && (
+              <div className="hidden lg:flex items-center justify-between text-[11px] text-slate-500 pb-0.5">
+                <span className="font-bold text-slate-700">{t.searchAgain}</span>
+                <button
+                  type="button"
+                  onClick={() => setDesktopSearchExpanded(false)}
+                  className="rounded-md px-1.5 py-0.5 font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void runTripSearch();
               }}
-              className="space-y-2.5"
+              className="space-y-2"
             >
-              {/* TOP PRIORITY: Connected From -> To Journey Box (From collapses into clean chip on mobile unless editing) */}
-              <div
-                className={`relative rounded-2xl border transition-colors ${
-                  isMobileViewport
-                    ? "border-blue-200 bg-blue-50/30 focus-within:border-blue-500 focus-within:bg-white"
-                    : "border-slate-200 bg-slate-50/70"
-                }`}
-              >
-                {/* FROM: always visible on Desktop lg:, expanded on Mobile only when user taps "From" chip or fills origin */}
-                <div
-                  className={`${
-                    !mobileEditOrigin && !fromQuery.trim() && !fromStopId
-                      ? "hidden lg:flex"
-                      : "flex"
-                  } relative items-center px-3 py-2.5 pr-11 focus-within:rounded-t-2xl focus-within:bg-white`}
-                >
+              {/* TOP PRIORITY: Connected From -> To Journey Box (both Mobile and Desktop) */}
+              <div className="relative rounded-2xl border border-slate-200 bg-slate-50/70 transition-colors focus-within:border-blue-400">
+                {/* FROM */}
+                <div className="relative flex items-center px-3 py-2 pr-11 focus-within:rounded-t-2xl focus-within:bg-white">
                   <span className="mr-2.5 h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500 ring-4 ring-emerald-100" />
                   <input
                     type="text"
@@ -2195,7 +2292,13 @@ export function MobileTransitApp({
                       setFromStopId(undefined);
                       setUsingLiveLocation(false);
                     }}
-                    placeholder={t.fromPlaceholderDist(selectedDistrict)}
+                    placeholder={
+                      gpsDenied && !fromQuery.trim()
+                        ? uiLang === "ta"
+                          ? "எங்கிருந்து புறப்படுகிறீர்கள்?"
+                          : "Where are you starting from?"
+                        : t.fromPlaceholderDist(selectedDistrict)
+                    }
                     className="w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
                   />
                   {fromQuery ? (
@@ -2322,13 +2425,7 @@ export function MobileTransitApp({
                   )}
                 </div>
 
-                <div
-                  className={`${
-                    !mobileEditOrigin && !fromQuery.trim() && !fromStopId
-                      ? "hidden lg:block "
-                      : ""
-                  }mx-3 border-t border-slate-200/80`}
-                />
+                <div className="mx-3 border-t border-slate-200/80" />
 
                 {/* Floating Swap Button */}
                 <button
@@ -2348,19 +2445,14 @@ export function MobileTransitApp({
                       setSelectedDistrict(swappedDist);
                     }
                   }}
-                  className={`${
-                    !mobileEditOrigin && !fromQuery.trim() && !fromStopId
-                      ? "hidden lg:flex "
-                      : "flex "
-                  }absolute right-2.5 top-1/2 z-20 -translate-y-1/2 h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-xs hover:border-blue-400 hover:text-blue-600 cursor-pointer`}
+                  className="flex absolute right-2.5 top-1/2 z-20 -translate-y-1/2 h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-xs hover:border-blue-400 hover:text-blue-600 cursor-pointer"
                 >
                   <ArrowUpDown className="h-3.5 w-3.5" />
                 </button>
 
                 {/* TO (Destination OR Bus Number) */}
-                <div className="relative flex items-center px-3 py-2.5 pr-11 focus-within:rounded-2xl focus-within:bg-white">
-                  <Search className="mr-2.5 h-4 w-4 shrink-0 text-blue-600 lg:hidden" />
-                  <MapPin className="mr-2.5 hidden h-4 w-4 shrink-0 text-rose-500 lg:block" />
+                <div className="relative flex items-center px-3 py-2 pr-11 focus-within:rounded-b-2xl focus-within:bg-white">
+                  <MapPin className="mr-2.5 h-4 w-4 shrink-0 text-rose-500" />
                   <input
                     type="text"
                     value={toQuery}
@@ -2375,13 +2467,9 @@ export function MobileTransitApp({
                       }
                     }}
                     placeholder={
-                      isMobileViewport
-                        ? uiLang === "ta"
-                          ? "எங்கே செல்ல வேண்டும்? இடம் / பேருந்து எண்"
-                          : "Where to? Place, stop or bus no."
-                        : !fromQuery.trim() && !fromStopId
-                          ? t.toPlaceholderDefault
-                          : t.toPlaceholderWithFrom
+                      !fromQuery.trim() && !fromStopId
+                        ? t.toPlaceholderDefault
+                        : t.toPlaceholderWithFrom
                     }
                     className="w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
                   />
@@ -2477,68 +2565,7 @@ export function MobileTransitApp({
                 </div>
               </div>
 
-              {/* Mobile-only clean 2-chip summary row ("From: My location / Area" + "Leave: Now") */}
-              <div className="flex flex-wrap items-center gap-1.5 lg:hidden">
-                <button
-                  type="button"
-                  onClick={() => setMobileEditOrigin((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
-                    mobileEditOrigin || gpsDenied
-                      ? "border-blue-400 bg-blue-50 text-blue-900"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  {usingLiveLocation ? (
-                    <LocateFixed className="h-3 w-3 text-blue-600" />
-                  ) : (
-                    <MapPin className="h-3 w-3 text-emerald-600" />
-                  )}
-                  <span className="max-w-[150px] truncate">
-                    {gpsDenied && !fromQuery.trim() && !usingLiveLocation
-                      ? mobileShortOriginLabel
-                      : uiLang === "ta"
-                        ? `புறப்படும் இடம்: ${mobileShortOriginLabel}`
-                        : `From: ${mobileShortOriginLabel}`}
-                  </span>
-                  <ChevronDown className="h-3 w-3 text-slate-400" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setMobileEditTime((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
-                    mobileEditTime || useCustomTime
-                      ? "border-blue-400 bg-blue-50 text-blue-900"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  <Clock className="h-3 w-3 text-slate-500" />
-                  <span>
-                    {uiLang === "ta"
-                      ? `கிளம்பும் நேரம்: ${useCustomTime ? customTime : t.nowBtn}`
-                      : `Leave: ${travelDate === toLocalYmd(new Date(realNowMs)) ? (useCustomTime ? customTime : t.nowBtn) : selectedDateTimeLabel}`}
-                  </span>
-                  <ChevronDown className="h-3 w-3 text-slate-400" />
-                </button>
-
-                {!usingLiveLocation && !gpsDenied && (
-                  <button
-                    type="button"
-                    onClick={() => requestGpsLocation()}
-                    disabled={locatingGps}
-                    className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
-                  >
-                    {locatingGps ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <LocateFixed className="h-3 w-3" />
-                    )}
-                    <span>{t.nearMe}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Mobile gentle GPS consent explanation before first prompt */}
+              {/* Gentle GPS consent explanation before first prompt */}
               {showLocHint && !usingLiveLocation && !gpsDenied && (
                 <div className="lg:hidden flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/50 px-2.5 py-1.5 text-[11px] text-slate-600">
                   <span>
@@ -2557,14 +2584,8 @@ export function MobileTransitApp({
                 </div>
               )}
 
-              {/* Compact Bottom Row: always visible on Desktop lg:; expands cleanly on Mobile when chip tapped */}
-              <div
-                className={`${
-                  mobileEditOrigin || mobileEditTime
-                    ? "flex"
-                    : "hidden lg:flex"
-                } items-center justify-between gap-2`}
-              >
+              {/* Compact Bottom Row: always visible on Mobile & Desktop (District · Date · Now) */}
+              <div className="flex items-center justify-between gap-2">
                 <div className="relative min-w-0 flex-1">
                   <select
                     aria-label="Select Tamil Nadu District"
@@ -2656,13 +2677,13 @@ export function MobileTransitApp({
               )}
             </form>
 
-            {/* Quick 1-Tap Shortcuts (Home / Work + Recent Searches with Remove) */}
+            {/* Quick 1-Tap Shortcuts (Home / Work + Recent Searches on BOTH Mobile & Desktop) */}
             {!searchResult &&
               !selectedRouteInfo &&
               !tripDetail && (
                 <div className="space-y-1.5 pt-0.5">
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                    <History className="h-3.5 w-3.5 shrink-0 text-slate-400 lg:hidden" />
+                    <History className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                     {(["home", "work"] as const).map((kind) => {
                       const saved = savedPlaces[kind];
                       const kindLabel =
@@ -2676,7 +2697,7 @@ export function MobileTransitApp({
                       return saved ? (
                         <div
                           key={kind}
-                          className="lg:hidden inline-flex shrink-0 items-center rounded-full border border-blue-200 bg-blue-50/60 overflow-hidden"
+                          className="inline-flex shrink-0 items-center rounded-full border border-blue-200 bg-blue-50/60 overflow-hidden"
                         >
                           <button
                             type="button"
@@ -2722,7 +2743,7 @@ export function MobileTransitApp({
                             setShortcutQuery("");
                             setShortcutSuggestions([]);
                           }}
-                          className="lg:hidden inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-dashed border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-blue-400 hover:text-blue-700 cursor-pointer"
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-dashed border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-blue-400 hover:text-blue-700 cursor-pointer"
                         >
                           <span>+ {kindLabel}</span>
                         </button>
@@ -2775,7 +2796,7 @@ export function MobileTransitApp({
                   </div>
 
                   {editingShortcut && (
-                    <div className="lg:hidden rounded-xl border border-blue-200 bg-blue-50/40 p-2 space-y-1.5">
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-2 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <input
                           type="text"
@@ -2823,24 +2844,18 @@ export function MobileTransitApp({
                   )}
                 </div>
               )}
+            </>
+            )}
           </section>
 
-          <div
-            className={
-              isMobileViewport && hasActiveMobileTrip
-                ? "contents"
-                : "order-3 space-y-3"
-            }
-          >
-
-          {/* Dedicated Saved Routes Section (always easy to spot & manage on Home) */}
+          {/* Saved Routes: TOP OF MAP on Mobile (order-2 before map order-3); compact chip row on Desktop */}
           {savedRoutes.length > 0 &&
             !searchResult &&
             !selectedRouteInfo &&
             !tripDetail &&
             !loadingTrip &&
             !hideMobileChromeForList && (
-              <section className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3 shadow-xs space-y-2">
+              <section className="order-2 lg:shrink-0 rounded-2xl border border-blue-200/80 bg-blue-50/40 p-2.5 sm:p-3 shadow-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-blue-950">
                     <Bookmark className="h-3.5 w-3.5 fill-blue-600 text-blue-600" />
@@ -2867,7 +2882,7 @@ export function MobileTransitApp({
                             usingLiveLocation ? { lat: userLat, lng: userLng } : null
                           )
                         }
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-slate-800 hover:bg-blue-50 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-slate-800 hover:bg-blue-50 cursor-pointer"
                       >
                         <span className="rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
                           {sr.routeCode}
@@ -2881,7 +2896,7 @@ export function MobileTransitApp({
                         onClick={() => toggleSaveRoute(sr)}
                         aria-label={`Remove saved route ${sr.routeCode}`}
                         title="Remove saved route"
-                        className="border-l border-blue-100 px-2 py-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                        className="border-l border-blue-100 px-2 py-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -2890,6 +2905,14 @@ export function MobileTransitApp({
                 </div>
               </section>
             )}
+
+          <div
+            className={
+              isMobileViewport && hasActiveMobileTrip
+                ? "contents"
+                : "order-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-0.5 space-y-2.5"
+            }
+          >
 
           {/* Search Error */}
           {searchError && (
@@ -3060,8 +3083,10 @@ export function MobileTransitApp({
                     ? `${travelDate} அன்று ${useCustomTime ? customTime : "இப்போது"}க்குப் பிறகு புறப்பாடுகள் இல்லை.`
                     : `No departures after ${useCustomTime ? customTime : "now"} on ${travelDate}.`}
                 </div>
-              ) : (
-                <div className="space-y-2.5 lg:max-h-[calc(100vh-290px)] lg:overflow-y-auto lg:pr-0.5">
+              ) : (() => {
+                const firstUpcomingRouteIdx = routePreviewBase.findIndex((x) => !x.isPast);
+                return (
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5 text-[11px]">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 min-w-0">
                       <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-500" />
@@ -3073,12 +3098,13 @@ export function MobileTransitApp({
                         )}
                       </span>
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-slate-400 whitespace-nowrap">
+                    <span className="lg:hidden inline-flex shrink-0 items-center gap-1 text-slate-400 whitespace-nowrap">
                       <Clock className="h-3 w-3 shrink-0" />
                       <span>{t.scheduled}</span>
                     </span>
                   </div>
-                  {routePreviewBase.map(({ trip: tripItem, isPast }) => {
+                  {routePreviewBase.map(({ trip: tripItem, isPast }, idx) => {
+                    const isNextBus = idx === firstUpcomingRouteIdx;
                     const dir = parseRouteDirection(
                       selectedRouteInfo.route.name || tripItem.headsign,
                       tripItem.headsign,
@@ -3103,6 +3129,11 @@ export function MobileTransitApp({
                       <button
                         key={tripItem.tripId}
                         type="button"
+                        onMouseEnter={() => setHoveredTripId(tripItem.tripId)}
+                        onMouseLeave={() => setHoveredTripId(null)}
+                        onFocus={() => setHoveredTripId(tripItem.tripId)}
+                        onBlur={() => setHoveredTripId(null)}
+                        onKeyDown={handleCardListKeyDown}
                         onClick={() =>
                           void loadTripDetail(
                             tripItem.tripId,
@@ -3113,7 +3144,7 @@ export function MobileTransitApp({
                             true
                           )
                         }
-                        className={`w-full rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] active:border-blue-500 active:bg-blue-50/40 cursor-pointer ${
+                        className={`nv-bus-card w-full rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] active:border-blue-500 active:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer ${
                           lastSelectedTripId === tripItem.tripId
                             ? "border-blue-500 bg-blue-50/30 ring-1 ring-blue-100"
                             : isPast
@@ -3133,6 +3164,11 @@ export function MobileTransitApp({
                               {selectedRouteInfo.route.routeCode}
                             </span>
                             <div className="min-w-0 flex-1">
+                              {isNextBus && (
+                                <span className="mb-0.5 inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-1.5 py-[1px] text-[10px] font-extrabold text-blue-700">
+                                  {t.nextBus}
+                                </span>
+                              )}
                               <div
                                 className={`line-clamp-2 text-[14px] font-bold leading-snug ${
                                   isPast ? "text-slate-600" : "text-slate-900"
@@ -3204,7 +3240,8 @@ export function MobileTransitApp({
                     </button>
                   )}
                 </div>
-              )}
+                );
+              })()}
             </section>
             );
           })()}
@@ -3387,9 +3424,12 @@ export function MobileTransitApp({
                     )}
                   </div>
                 )
-              ) : (
-                <div className="space-y-2.5 lg:max-h-[calc(100vh-290px)] lg:overflow-y-auto lg:pr-0.5">
+              ) : (() => {
+                const firstUpcomingSearchIdx = searchPreviewBase.findIndex((x) => !x.isPast);
+                return (
+                <div className="space-y-2.5">
                   {searchPreviewBase.map(({ match: m, isPast }, idx) => {
+                    const isNextBus = idx === firstUpcomingSearchIdx;
                     const dep =
                       m.originStop.scheduledDeparture ??
                       m.originStop.scheduledArrival ??
@@ -3482,7 +3522,7 @@ export function MobileTransitApp({
                                 </>
                               )}
                             </span>
-                            <span className="inline-flex shrink-0 items-center gap-1 text-slate-400 whitespace-nowrap">
+                            <span className="lg:hidden inline-flex shrink-0 items-center gap-1 text-slate-400 whitespace-nowrap">
                               <Clock className="h-3 w-3 shrink-0" />
                               <span>
                                 {!isFutureDate && m.reliability.state === "Estimated"
@@ -3494,6 +3534,23 @@ export function MobileTransitApp({
                         )}
                       <button
                         type="button"
+                        onMouseEnter={() => {
+                          setHoveredTripId(m.trip.tripId);
+                          setHoveredStopId(m.originStop.stopId);
+                        }}
+                        onMouseLeave={() => {
+                          setHoveredTripId(null);
+                          setHoveredStopId(null);
+                        }}
+                        onFocus={() => {
+                          setHoveredTripId(m.trip.tripId);
+                          setHoveredStopId(m.originStop.stopId);
+                        }}
+                        onBlur={() => {
+                          setHoveredTripId(null);
+                          setHoveredStopId(null);
+                        }}
+                        onKeyDown={handleCardListKeyDown}
                         onClick={() => {
                           setSelectedTransfer(null);
                           void loadTripDetail(
@@ -3505,7 +3562,7 @@ export function MobileTransitApp({
                             true
                           );
                         }}
-                        className={`w-full rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] active:border-blue-500 active:bg-blue-50/40 cursor-pointer ${
+                        className={`nv-bus-card w-full rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] active:border-blue-500 active:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer ${
                           lastSelectedTripId === m.trip.tripId
                             ? "border-blue-500 bg-blue-50/30 ring-1 ring-blue-100"
                             : cardDimmed
@@ -3526,6 +3583,11 @@ export function MobileTransitApp({
                               {m.route.routeCode}
                             </span>
                             <div className="min-w-0 flex-1">
+                              {isNextBus && (
+                                <span className="mb-0.5 inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-1.5 py-[1px] text-[10px] font-extrabold text-blue-700">
+                                  {t.nextBus}
+                                </span>
+                              )}
                               <div
                                 className={`line-clamp-2 text-[14px] font-bold leading-snug ${
                                   cardDimmed ? "text-slate-600" : "text-slate-900"
@@ -3579,8 +3641,14 @@ export function MobileTransitApp({
 
                           <div className="shrink-0">
                             {catchability === "leave_now" && (
-                              <span className="inline-flex items-center rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800 whitespace-nowrap">
-                                {leaveInMins != null && leaveInMins >= 2
+                              <span
+                                className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap ${
+                                  leaveInMins != null && leaveInMins <= 2
+                                    ? "bg-amber-100 text-amber-800 border border-amber-200/80"
+                                    : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {leaveInMins != null && leaveInMins >= 1
                                   ? t.leaveIn(leaveInMins)
                                   : t.leaveNow}
                               </span>
@@ -3628,7 +3696,8 @@ export function MobileTransitApp({
                     </button>
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* 2-LEG CONNECTING TRANSFER BUSES */}
               {searchResult.transferMatches && searchResult.transferMatches.length > 0 && (
@@ -4019,13 +4088,17 @@ export function MobileTransitApp({
                 <div className="min-w-0">
                   <h2 className="flex items-center gap-1.5 whitespace-nowrap text-[13px] sm:text-sm font-bold text-slate-900">
                     <span className="truncate lg:hidden">
-                      {uiLang === "ta"
-                        ? `${isMobileViewport && !mobileFullList ? upcomingNearby.length : nearbyBusesModel.length} அருகிலுள்ள பேருந்துகள்`
-                        : `${isMobileViewport && !mobileFullList ? upcomingNearby.length : nearbyBusesModel.length} buses near you`}
+                      {upcomingNearby.length === 0 && nearbyBusesModel.length > 0
+                        ? uiLang === "ta"
+                          ? `வரவிருக்கும் பேருந்துகள் இல்லை · ${nearbyBusesModel.length} சென்றவை`
+                          : `No upcoming buses · ${nearbyBusesModel.length} departed`
+                        : uiLang === "ta"
+                          ? `${isMobileViewport && !mobileFullList ? upcomingNearby.length : nearbyBusesModel.length} அருகிலுள்ள பேருந்துகள்`
+                          : `${isMobileViewport && !mobileFullList ? upcomingNearby.length : nearbyBusesModel.length} buses near you`}
                     </span>
                     <span className="hidden truncate lg:inline">{t.busesNearYou}</span>
                     <span className="hidden lg:inline-flex shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                      {nearbyBusesModel.length}
+                      {upcomingNearby.length > 0 ? upcomingNearby.length : nearbyBusesModel.length}
                     </span>
                   </h2>
                   <p className="text-[11px] text-slate-500">
@@ -4193,9 +4266,41 @@ export function MobileTransitApp({
                 </div>
               )}
 
-              {/* Natural mobile scroll (no nested scroll trap), bounded scroll on desktop split-view */}
-              <div className="space-y-2.5 lg:max-h-[calc(100vh-290px)] lg:overflow-y-auto lg:pr-0.5">
-                {nearbyDisplayList.map(
+              {!loadingNearby &&
+                nearbyData &&
+                upcomingNearby.length === 0 &&
+                nearbyBusesModel.length > 0 &&
+                radiusKm < 10 && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+                    <span>
+                      {uiLang === "ta"
+                        ? "அருகிலுள்ள எல்லா பேருந்துகளும் சென்றுவிட்டன."
+                        : "All nearby buses within this area have departed."}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRadiusKm(10);
+                        void fetchNearby(userLat, userLng, selectedStopFilter, false, 10);
+                      }}
+                      className="shrink-0 font-bold text-blue-700 underline cursor-pointer"
+                    >
+                      {uiLang === "ta" ? "10 கி.மீ. பார்" : "Try 10 km"}
+                    </button>
+                  </div>
+                )}
+
+              {/* Natural single-column scroll (no nested double-scroll trap on Desktop or Mobile) */}
+              <div className="space-y-2.5">
+                {(() => {
+                  const firstUpcomingNearbyIdx = (() => {
+                    const catchableIdx = nearbyDisplayList.findIndex(
+                      (x) => !x.isPastBus && x.catchability !== "missed"
+                    );
+                    if (catchableIdx >= 0) return catchableIdx;
+                    return nearbyDisplayList.findIndex((x) => !x.isPastBus);
+                  })();
+                  return nearbyDisplayList.map(
                   (
                     {
                       bus,
@@ -4207,6 +4312,7 @@ export function MobileTransitApp({
                     },
                     idx
                   ) => {
+                    const isNextBus = idx === firstUpcomingNearbyIdx;
                     const dir = parseRouteDirection(
                       bus.routeName || bus.headsign,
                       bus.headsign,
@@ -4232,7 +4338,7 @@ export function MobileTransitApp({
                                 {`${displayPlace(bus.nearestStop.name, uiLang)} · ${bus.walkMinutes} ${t.walkUnit}`}
                               </span>
                             </span>
-                            <span className="inline-flex shrink-0 items-center gap-1 text-slate-400 whitespace-nowrap">
+                            <span className="lg:hidden inline-flex shrink-0 items-center gap-1 text-slate-400 whitespace-nowrap">
                               <Clock className="h-3 w-3 shrink-0" />
                               <span>
                                 {!isFutureDate && bus.state === "Estimated"
@@ -4244,10 +4350,27 @@ export function MobileTransitApp({
                         )}
                       <button
                         type="button"
+                        onMouseEnter={() => {
+                          setHoveredTripId(bus.tripId);
+                          setHoveredStopId(bus.nearestStop.stopId);
+                        }}
+                        onMouseLeave={() => {
+                          setHoveredTripId(null);
+                          setHoveredStopId(null);
+                        }}
+                        onFocus={() => {
+                          setHoveredTripId(bus.tripId);
+                          setHoveredStopId(bus.nearestStop.stopId);
+                        }}
+                        onBlur={() => {
+                          setHoveredTripId(null);
+                          setHoveredStopId(null);
+                        }}
+                        onKeyDown={handleCardListKeyDown}
                         onClick={() =>
                           void loadTripDetail(bus.tripId, bus.nearestStop.stopId)
                         }
-                        className={`w-full rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] active:border-blue-500 active:bg-blue-50/40 cursor-pointer ${
+                        className={`nv-bus-card w-full rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] active:border-blue-500 active:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer ${
                           lastSelectedTripId === bus.tripId
                             ? "border-blue-500 bg-blue-50/30 ring-1 ring-blue-100"
                             : cardDimmed
@@ -4268,6 +4391,11 @@ export function MobileTransitApp({
                               {bus.routeCode}
                             </span>
                             <div className="min-w-0 flex-1">
+                              {isNextBus && (
+                                <span className="mb-0.5 inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-1.5 py-[1px] text-[10px] font-extrabold text-blue-700">
+                                  {t.nextBus}
+                                </span>
+                              )}
                               <div
                                 className={`line-clamp-2 text-[14px] font-bold leading-snug ${
                                   cardDimmed ? "text-slate-600" : "text-slate-900"
@@ -4320,8 +4448,14 @@ export function MobileTransitApp({
 
                           <div className="shrink-0">
                             {catchability === "leave_now" && (
-                              <span className="inline-flex items-center rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800 whitespace-nowrap">
-                                {leaveInMins >= 2 ? t.leaveIn(leaveInMins) : t.leaveNow}
+                              <span
+                                className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap ${
+                                  leaveInMins <= 2
+                                    ? "bg-amber-100 text-amber-800 border border-amber-200/80"
+                                    : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {leaveInMins >= 1 ? t.leaveIn(leaveInMins) : t.leaveNow}
                               </span>
                             )}
                             {catchability === "hurry" && (
@@ -4352,7 +4486,8 @@ export function MobileTransitApp({
                       </div>
                     );
                   }
-                )}
+                  );
+                })()}
                 {hasMoreNearbyBuses && (
                   <button
                     type="button"
@@ -4828,24 +4963,28 @@ function VisualTripSheet({
     }
   }
 
-  const hasFeederExtras = Boolean(
-    detail.feederInfo ||
-      detail.instructions?.some((s) => /feeder|auto|transfer/i.test(s.title))
-  );
-
   const handleShare = async () => {
-    const shareText = `Bus ${detail.route.routeCode} → ${destTitle}\nBoard at ${toReadableStopName(boardStopObj?.stop.name ?? "")} (${boardTimeDisplay}) · Reach ${destTimeDisplay}\nNamma Vazhi`;
+    let shareUrl = typeof window !== "undefined" ? window.location.href : "";
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set("trip", detail.trip.tripId);
+      if (boardStopObj?.stopId) u.searchParams.set("stop", boardStopObj.stopId);
+      shareUrl = u.toString();
+    } catch {
+      // Ignore URL build errors
+    }
+    const shareText = `Bus ${detail.route.routeCode} → ${destTitle}\nBoard at ${toReadableStopName(boardStopObj?.stop.name ?? "")} (${boardTimeDisplay}) · Reach ${destTimeDisplay}\nNamma Vazhi\n${shareUrl}`;
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
         await navigator.share({
           title: `Bus ${detail.route.routeCode} · ${destTitle}`,
           text: shareText,
-          url: window.location.href,
+          url: shareUrl,
         });
         return;
       }
       if (typeof navigator !== "undefined" && navigator.clipboard) {
-        await navigator.clipboard.writeText(shareText);
+        await navigator.clipboard.writeText(shareUrl || shareText);
         setCopiedShare(true);
         setTimeout(() => setCopiedShare(false), 1800);
       }
@@ -4931,30 +5070,30 @@ function VisualTripSheet({
             <h3 className="line-clamp-2 text-[15px] sm:text-base font-extrabold leading-snug text-slate-900">
               {destTitle}
             </h3>
-            <p className="truncate text-xs text-slate-500">
+            <p title={detail.route.operator} className="truncate text-xs text-slate-500">
               {dir.origin ? `${t.fromOriginPrefix(dir.origin)} · ` : ""}
               {translateServiceType(detail.route.serviceType, lang)} · {abbreviateOperator(detail.route.operator)}
             </p>
           </div>
         </div>
 
-        {/* Unified Verdict ("Leave in X min" / "Leave now" / "Hurry" / "Likely missed") + Based on schedule */}
+        {/* Unified Verdict ("Leave in X min" / "Leave now" / "Hurry" / "Likely missed"; amber <= 2 min) */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           {minsUntil != null && minsUntil >= 0 && spareMins != null ? (
             <span
               className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-bold ${
-                spareMins >= 3 || spareMins >= 0
+                spareMins >= 3
                   ? "bg-emerald-100 text-emerald-800"
                   : spareMins >= -1
-                    ? "bg-amber-100 text-amber-800"
+                    ? "bg-amber-100 text-amber-800 border border-amber-200/80"
                     : "bg-slate-200 text-slate-700"
               }`}
             >
-              {spareMins >= 3
+              {spareMins >= 1
                 ? t.leaveIn(spareMins)
-                : spareMins >= 0
+                : spareMins === 0
                   ? t.leaveNow
-                  : spareMins >= -1
+                  : spareMins === -1
                     ? t.hurry
                     : lang === "ta"
                       ? `${t.likelyMissed} (${walkMinutes} நிமி. நடை)`
@@ -5098,73 +5237,6 @@ function VisualTripSheet({
           </div>
         )}
       </div>
-
-      {/* Collapsible "How to get there" Guide ONLY when it adds new Feeder/Auto/Transfer info */}
-      {hasFeederExtras && detail.instructions && detail.instructions.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-          <button
-            type="button"
-            onClick={() => setShowStepGuide((v) => !v)}
-            className="flex w-full items-center justify-between text-xs font-bold text-slate-800 cursor-pointer"
-          >
-            <span>{t.howToGo}</span>
-            <ChevronDown
-              className={`h-4 w-4 text-slate-500 transition-transform ${
-                showStepGuide ? "rotate-180" : ""
-              }`}
-            />
-          </button>
-
-          {showStepGuide && (
-            <div className="mt-3 space-y-2.5">
-              {detail.instructions.map((step, sIdx) => {
-                const locStep = localizeStepForDisplay(step, lang);
-                return (
-                <div key={step.stepNumber} className="relative flex items-start gap-2.5">
-                  {sIdx < (detail.instructions?.length ?? 0) - 1 && (
-                    <span className="absolute left-3.5 top-7 h-[calc(100%-6px)] w-0.5 bg-slate-200" />
-                  )}
-                  <div
-                    className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white shadow-xs ${
-                      step.kind === "walk"
-                        ? "bg-blue-600"
-                        : step.kind === "board"
-                          ? "bg-emerald-600"
-                          : step.kind === "ride"
-                            ? "bg-indigo-600"
-                            : "bg-slate-900"
-                    }`}
-                  >
-                    {step.kind === "walk" ? (
-                      <Footprints className="h-3.5 w-3.5" />
-                    ) : step.kind === "board" || step.kind === "ride" ? (
-                      <Bus className="h-3.5 w-3.5" />
-                    ) : (
-                      <MapPin className="h-3.5 w-3.5" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 rounded-xl bg-slate-50 px-3 py-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900">
-                        {locStep.title}
-                      </span>
-                      {locStep.timeLabel && (
-                        <span className="shrink-0 whitespace-nowrap rounded-md bg-white px-1.5 py-0.5 text-[11px] font-bold text-blue-700 border border-slate-200">
-                          {locStep.timeLabel}
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                      {locStep.detail}
-                    </p>
-                  </div>
-                </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Your-Ride-First Connected Stop Timeline (with "All X stops" toggle, no Source dropdown) */}
       <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
@@ -5340,14 +5412,21 @@ function VisualTripSheet({
                     {lang === "ta" ? "ஏறும் நிறுத்தமாக்கு" : "Set as my stop"}
                   </span>
                 ) : (
-                  <span
-                    className={`shrink-0 text-[12px] font-bold tabular-nums whitespace-nowrap ${
-                      isPassed ? "text-slate-400" : "text-slate-800"
-                    }`}
-                  >
-                    {timeStr ?? "—"}
-                    {ts.dayOffset > 0 ? ` +${ts.dayOffset}d` : ""}
-                  </span>
+                  <>
+                    <span
+                      className={`shrink-0 text-[12px] font-bold tabular-nums whitespace-nowrap ${
+                        isPassed ? "text-slate-400" : "text-slate-800"
+                      } ${canTapBoard && !isMobileSheet ? "lg:group-hover:hidden" : ""}`}
+                    >
+                      {timeStr ?? "—"}
+                      {ts.dayOffset > 0 ? ` +${ts.dayOffset}d` : ""}
+                    </span>
+                    {canTapBoard && !isMobileSheet && (
+                      <span className="hidden lg:group-hover:inline-flex shrink-0 rounded-lg bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-xs">
+                        {lang === "ta" ? "ஏறும் நிறுத்தமாக்கு" : "Set as my stop"}
+                      </span>
+                    )}
+                  </>
                 )}
               </>
             );
@@ -5356,10 +5435,14 @@ function VisualTripSheet({
               <button
                 key={`${ts.stopId}-${ts.stopSequence}`}
                 type="button"
-                onClick={() =>
-                  setPendingStopId((curr) => (curr === ts.stopId ? null : ts.stopId))
-                }
-                className={`relative flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition-colors hover:bg-slate-100/80 cursor-pointer ${
+                onClick={() => {
+                  if (!isMobileSheet) {
+                    onSelectBoardingStop(ts.stopId);
+                    return;
+                  }
+                  setPendingStopId((curr) => (curr === ts.stopId ? null : ts.stopId));
+                }}
+                className={`group relative flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition-colors hover:bg-slate-100/80 cursor-pointer ${
                   isPendingBoard
                     ? "bg-blue-50/70 ring-1 ring-blue-200"
                     : isCurrentBus
@@ -5387,13 +5470,111 @@ function VisualTripSheet({
         </div>
       </div>
 
-      {/* Actions + Report: sticky at bottom of expanded mobile sheet, normal bottom card on desktop */}
+      {/* Collapsible Step-by-Step Instructions Dropdown at the bottom of the stops timeline */}
+      {detail.instructions && detail.instructions.length > 0 && (!isMobileSheet || isMobileExpanded) && (
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowStepGuide((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-slate-50 cursor-pointer"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-900">
+                {lang === "ta" ? "படிப்படியான வழிகாட்டி" : "Step-by-step instructions"}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {detail.feederInfo
+                  ? lang === "ta"
+                    ? `${detail.instructions.length} படிகள் · இணைப்பு பேருந்து / ஆட்டோ`
+                    : `${detail.instructions.length} steps · Feeder & walk guide`
+                  : lang === "ta"
+                    ? `${detail.instructions.length} படிகள் · நடை & பேருந்து பயணம்`
+                    : `${detail.instructions.length} steps · Walk, board & alight`}
+              </div>
+            </div>
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+              {showStepGuide ? (
+                <ChevronUp className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </span>
+          </button>
+
+          {showStepGuide && (
+            <div className="border-t border-slate-100 px-3.5 py-3 space-y-2.5">
+              {detail.feederInfo && (
+                <div className="rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2 text-[11px] text-violet-900">
+                  <span className="font-bold">
+                    {lang === "ta" ? "இணைப்பு பேருந்து:" : "Feeder option:"}
+                  </span>{" "}
+                  Bus {detail.feederInfo.feederRouteCode} →{" "}
+                  {displayPlace(detail.feederInfo.transferStop.name, lang)}
+                  {detail.feederInfo.departureTime && detail.feederInfo.arrivalTime
+                    ? ` (${formatTime12h(detail.feederInfo.departureTime)} – ${formatTime12h(detail.feederInfo.arrivalTime)})`
+                    : ""}
+                </div>
+              )}
+
+              {detail.instructions.map((step, sIdx) => {
+                const localized = localizeStepForDisplay(step, lang);
+                return (
+                  <div
+                    key={`${step.stepNumber}-${sIdx}`}
+                    className="relative flex items-start gap-2.5"
+                  >
+                    {sIdx < (detail.instructions?.length ?? 0) - 1 && (
+                      <span className="absolute left-3.5 top-7 h-[calc(100%-6px)] w-0.5 bg-slate-200" />
+                    )}
+                    <div
+                      className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white shadow-xs ${
+                        step.kind === "walk"
+                          ? "bg-blue-600"
+                          : step.kind === "board"
+                            ? "bg-emerald-600"
+                            : step.kind === "ride"
+                              ? "bg-amber-500"
+                              : "bg-slate-900"
+                      }`}
+                    >
+                      {step.kind === "walk" ? (
+                        <Footprints className="h-3.5 w-3.5" />
+                      ) : step.kind === "board" || step.kind === "ride" ? (
+                        <Bus className="h-3.5 w-3.5" />
+                      ) : (
+                        <MapPin className="h-3.5 w-3.5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1 rounded-xl bg-slate-50 px-3 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900">
+                          {localized.title}
+                        </span>
+                        {localized.timeLabel && (
+                          <span className="shrink-0 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                            {localized.timeLabel}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                        {localized.detail}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Actions + Report: pinned/sticky at bottom of both mobile sheet and desktop rail */}
       {(!isMobileSheet || isMobileExpanded) && (
         <div
           className={
             isMobileSheet
               ? "sticky bottom-0 z-10 -mx-3 rounded-t-2xl border-t border-slate-200 bg-white/95 px-3 py-2.5 backdrop-blur shadow-[0_-4px_14px_rgba(15,23,42,0.08)] space-y-2"
-              : "rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-2.5"
+              : "sticky bottom-0 z-10 rounded-2xl border border-slate-200 bg-white/95 p-3 backdrop-blur shadow-[0_-6px_16px_rgba(15,23,42,0.08)] space-y-2"
           }
         >
           {onReportIssue && (
